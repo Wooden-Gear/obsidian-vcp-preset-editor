@@ -1700,6 +1700,7 @@ class PresetPanelView extends obsidian.ItemView {
                 targetPlaceholder.disabled = true;
                 targetSelect.add(targetPlaceholder);
                 targetSelect.add(new Option('系统提示', 'system'));
+                targetSelect.add(new Option('第一个用户消息', 'first_user'));
                 targetSelect.add(new Option('最后的用户消息', 'last_user'));
                 targetSelect.value = rule.target || 'system';
                 targetSelect.addEventListener('change', () => {
