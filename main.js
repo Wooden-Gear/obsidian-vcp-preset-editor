@@ -1,0 +1,2674 @@
+'use strict';
+
+var obsidian = require('obsidian');
+
+const DEFAULT_SETTINGS = {
+    baseUrl: 'http://localhost:6005',
+    authMode: 'basic',
+    basicUsername: '',
+    basicPassword: '',
+    bearerToken: '',
+    autosaveOnChange: true,
+    refChangeAutosaveIntervalS: 3,
+    excludedPresets: '',
+};
+class VCPTavernSettingTab extends obsidian.PluginSettingTab {
+    constructor(app, plugin) {
+        super(app, plugin);
+        this.plugin = plugin;
+    }
+    display() {
+        const { containerEl } = this;
+        containerEl.empty();
+        containerEl.createEl('h2', { text: 'VCPTavern 预设编辑器 设置' });
+        new obsidian.Setting(containerEl)
+            .setName('后端 Base URL')
+            .setDesc('例如: http://localhost:6005')
+            .addText((text) => text.setValue(this.plugin.settings.baseUrl || DEFAULT_SETTINGS.baseUrl).onChange(async (value) => {
+            this.plugin.settings.baseUrl = value;
+            await this.plugin.saveSettings();
+        }));
+        new obsidian.Setting(containerEl)
+            .setName('认证模式')
+            .setDesc('选择 Basic 或 Bearer')
+            .addDropdown((dropdown) => dropdown
+            .addOption('basic', 'Basic')
+            .addOption('bearer', 'Bearer')
+            .setValue(this.plugin.settings.authMode || DEFAULT_SETTINGS.authMode)
+            .onChange(async (val) => {
+            this.plugin.settings.authMode = val;
+            await this.plugin.saveSettings();
+        }));
+        new obsidian.Setting(containerEl)
+            .setName('Basic 用户名')
+            .addText((text) => text.setPlaceholder('用户名').setValue(this.plugin.settings.basicUsername || '').onChange(async (val) => {
+            this.plugin.settings.basicUsername = val;
+            await this.plugin.saveSettings();
+        }));
+        new obsidian.Setting(containerEl)
+            .setName('Basic 密码')
+            .addText((text) => text.setPlaceholder('密码').setValue(this.plugin.settings.basicPassword || '').onChange(async (val) => {
+            this.plugin.settings.basicPassword = val;
+            await this.plugin.saveSettings();
+        }));
+        new obsidian.Setting(containerEl)
+            .setName('Bearer Token')
+            .addText((text) => text.setPlaceholder('Bearer token').setValue(this.plugin.settings.bearerToken || '').onChange(async (val) => {
+            this.plugin.settings.bearerToken = val;
+            await this.plugin.saveSettings();
+        }));
+        new obsidian.Setting(containerEl)
+            .setName('排除预设')
+            .setDesc('每行一个预设名。匹配到的预设将不会从服务器获取。')
+            .addTextArea((text) => text
+            .setPlaceholder('预设1\n预设2')
+            .setValue(this.plugin.settings.excludedPresets || '')
+            .onChange(async (val) => {
+            this.plugin.settings.excludedPresets = val;
+            await this.plugin.saveSettings();
+        }));
+        new obsidian.Setting(containerEl)
+            .setName('编辑时自动保存')
+            .setDesc('在修改预设（新增/编辑/删除/启用/重排）后自动保存到后端（默认开启）')
+            .addToggle((toggle) => toggle.setValue(!!this.plugin.settings.autosaveOnChange).onChange(async (val) => {
+            this.plugin.settings.autosaveOnChange = val;
+            await this.plugin.saveSettings();
+        }));
+        new obsidian.Setting(containerEl)
+            .setName('引用变更自动保存间隔（秒）')
+            .setDesc('引用文件内容变更后，间隔指定秒数触发自动保存；设为 0 表示仅在失去焦点时触发')
+            .addText((text) => {
+            var _a;
+            const current = Number((_a = this.plugin.settings.refChangeAutosaveIntervalS) !== null && _a !== void 0 ? _a : DEFAULT_SETTINGS.refChangeAutosaveIntervalS);
+            text.setValue(String(Number.isFinite(current) ? current : DEFAULT_SETTINGS.refChangeAutosaveIntervalS));
+            text.inputEl.type = 'number';
+            text.onChange(async (val) => {
+                const parsed = Number(val);
+                const next = Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : DEFAULT_SETTINGS.refChangeAutosaveIntervalS;
+                this.plugin.settings.refChangeAutosaveIntervalS = next;
+                await this.plugin.saveSettings();
+            });
+        });
+    }
+}
+// Auto-saved settings added for autosave on change (managed by the plugin UI)
+
+// src/api/vcptavern.ts
+// Network helper for VCPTavern admin API
+function stripTrailingSlash(url) {
+    return url.replace(/\/+$/, '');
+}
+function encodeBasic(username, password, token) {
+    if (token)
+        return token;
+    const user = String(username || '');
+    const pass = String(password || '');
+    if (!user && !pass)
+        return '';
+    const raw = `${user}:${pass}`;
+    // browser btoa vs Node Buffer - use globalThis to avoid TypeScript "Buffer" symbol errors
+    if (typeof globalThis.btoa === 'function') {
+        return globalThis.btoa(raw);
+    }
+    const globalBuf = globalThis.Buffer;
+    if (typeof globalBuf !== 'undefined' && typeof globalBuf.from === 'function') {
+        return globalBuf.from(raw).toString('base64');
+    }
+    throw new Error('No base64 encoder available in this environment');
+}
+function buildHeaders(auth, contentType) {
+    const headers = { Accept: 'application/json' };
+    if (contentType)
+        headers['Content-Type'] = contentType;
+    if (auth) {
+        if (auth.type === 'basic') {
+            const a = auth;
+            const token = encodeBasic(a.username || '', a.password || '', a.token);
+            if (token)
+                headers['Authorization'] = `Basic ${token}`;
+        }
+        else {
+            const a = auth;
+            if (a.token)
+                headers['Authorization'] = `Bearer ${a.token}`;
+        }
+    }
+    return headers;
+}
+async function safeJson(res) {
+    const text = await res.text();
+    try {
+        return JSON.parse(text);
+    }
+    catch (e) {
+        return text;
+    }
+}
+/**
+ * List preset names
+ */
+async function listPresets(baseUrl, auth) {
+    const url = `${stripTrailingSlash(baseUrl)}/admin_api/vcptavern/presets`;
+    const res = await fetch(url, { method: 'GET', headers: buildHeaders(auth) });
+    if (!res.ok) {
+        const body = await safeJson(res);
+        throw new Error(`Failed to list presets: ${res.status} ${typeof body === 'string' ? body : JSON.stringify(body)}`);
+    }
+    return await res.json();
+}
+/**
+ * Get one preset by name
+ */
+async function getPreset(baseUrl, name, auth) {
+    const url = `${stripTrailingSlash(baseUrl)}/admin_api/vcptavern/presets/${encodeURIComponent(name)}`;
+    const res = await fetch(url, { method: 'GET', headers: buildHeaders(auth) });
+    if (!res.ok) {
+        const body = await safeJson(res);
+        throw new Error(`Failed to get preset ${name}: ${res.status} ${typeof body === 'string' ? body : JSON.stringify(body)}`);
+    }
+    return await res.json();
+}
+/**
+ * Save/update a preset (POST)
+ */
+async function savePreset(baseUrl, name, preset, auth) {
+    const url = `${stripTrailingSlash(baseUrl)}/admin_api/vcptavern/presets/${encodeURIComponent(name)}`;
+    const res = await fetch(url, {
+        method: 'POST',
+        headers: buildHeaders(auth, 'application/json'),
+        body: JSON.stringify(preset),
+    });
+    const parsed = await safeJson(res);
+    if (!res.ok) {
+        throw new Error(`Failed to save preset ${name}: ${res.status} ${typeof parsed === 'string' ? parsed : JSON.stringify(parsed)}`);
+    }
+    return parsed;
+}
+/**
+ * Delete a preset
+ */
+async function deletePreset(baseUrl, name, auth) {
+    const url = `${stripTrailingSlash(baseUrl)}/admin_api/vcptavern/presets/${encodeURIComponent(name)}`;
+    const res = await fetch(url, { method: 'DELETE', headers: buildHeaders(auth) });
+    const parsed = await safeJson(res);
+    if (!res.ok) {
+        throw new Error(`Failed to delete preset ${name}: ${res.status} ${typeof parsed === 'string' ? parsed : JSON.stringify(parsed)}`);
+    }
+    return parsed;
+}
+// End of file
+
+// Helpers for expanding Obsidian-style wiki refs ([[file]], [[file#heading]], [[file#^blockId]])
+// into plain text. This is used by the vcptavern preset editor to keep server-side
+// presets in sync with vault content, while keeping a human-friendly raw form.
+function parseWikiRefInner(inner) {
+    const raw = String(inner || '').trim();
+    const bar = raw.indexOf('|');
+    const target = (bar >= 0 ? raw.slice(0, bar) : raw).trim();
+    const alias = bar >= 0 ? raw.slice(bar + 1).trim() : null;
+    let filePart = target;
+    let heading = null;
+    let blockId = null;
+    const hash = target.indexOf('#');
+    if (hash >= 0) {
+        filePart = target.slice(0, hash);
+        const sub = target.slice(hash + 1); // heading, ^block, or heading^block
+        const caret = sub.indexOf('^');
+        if (caret >= 0) {
+            heading = sub.slice(0, caret) || null;
+            blockId = sub.slice(caret + 1) || null;
+        }
+        else {
+            heading = sub || null;
+        }
+    }
+    else {
+        const caret = target.indexOf('^');
+        if (caret >= 0) {
+            filePart = target.slice(0, caret);
+            blockId = target.slice(caret + 1) || null;
+        }
+    }
+    return {
+        inner: raw,
+        filePart: filePart.trim(),
+        heading: heading ? heading.trim() : null,
+        blockId: blockId ? blockId.trim() : null,
+        alias,
+    };
+}
+function hasSupportedRefExt(filePart) {
+    const fp = String(filePart || '').trim().toLowerCase();
+    if (!fp)
+        return false;
+    return fp.endsWith('.md') || fp.endsWith('.txt');
+}
+function extractWikiRefs(text) {
+    var _a;
+    const s = String(text || '');
+    const out = [];
+    const re = /!?\[\[([^\]]+?)\]\]/g; // keep simple; Obsidian also doesn't allow ']]' inside
+    for (;;) {
+        const m = re.exec(s);
+        if (!m)
+            break;
+        const full = m[0];
+        const inner = (_a = m[1]) !== null && _a !== void 0 ? _a : '';
+        const start = m.index;
+        const end = start + full.length;
+        // allow escaping: \[[...]] => treat as literal
+        if (start > 0 && s[start - 1] === '\\')
+            continue;
+        const parsed = parseWikiRefInner(inner);
+        if (!hasSupportedRefExt(parsed.filePart))
+            continue;
+        out.push({ full, start, end, ...parsed });
+    }
+    return out;
+}
+function normalizeHeading(s) {
+    return String(s || '')
+        .trim()
+        .replace(/\s+/g, ' ')
+        .toLowerCase();
+}
+function buildLineStarts(text) {
+    const starts = [0];
+    for (let i = 0; i < text.length; i++) {
+        if (text.charCodeAt(i) === 10 /* \n */)
+            starts.push(i + 1);
+    }
+    return starts;
+}
+async function getFileData(app, file, memo) {
+    const key = String((file === null || file === void 0 ? void 0 : file.path) || (file === null || file === void 0 ? void 0 : file.name) || '');
+    if (!key)
+        throw new Error('invalid file');
+    const existing = memo.get(key);
+    if (existing)
+        return existing;
+    const p = (async () => {
+        const text = await app.vault.cachedRead(file);
+        const lines = String(text).split(/\r?\n/);
+        const cache = app.metadataCache.getFileCache(file);
+        const lineStarts = buildLineStarts(String(text));
+        return { text: String(text), lines, cache, lineStarts };
+    })();
+    memo.set(key, p);
+    return p;
+}
+function getActiveSourcePath(app) {
+    var _a, _b, _c, _d, _e, _f;
+    try {
+        const f = (_b = (_a = app === null || app === void 0 ? void 0 : app.workspace) === null || _a === void 0 ? void 0 : _a.getActiveFile) === null || _b === void 0 ? void 0 : _b.call(_a);
+        if (f && f.path)
+            return String(f.path);
+        // Fallback: use the first open markdown leaf if no file is "active" (e.g. focused on a plugin view)
+        const leaves = ((_d = (_c = app === null || app === void 0 ? void 0 : app.workspace) === null || _c === void 0 ? void 0 : _c.getLeavesOfType) === null || _d === void 0 ? void 0 : _d.call(_c, 'markdown')) || [];
+        const leafFile = (_f = (_e = leaves[0]) === null || _e === void 0 ? void 0 : _e.view) === null || _f === void 0 ? void 0 : _f.file;
+        return leafFile && leafFile.path ? String(leafFile.path) : '';
+    }
+    catch (e) {
+        return '';
+    }
+}
+function resolveFile(app, filePart, sourcePath) {
+    var _a, _b, _c, _d, _e, _f;
+    const fp = String(filePart || '').trim();
+    if (!fp) {
+        try {
+            return ((_b = (_a = app === null || app === void 0 ? void 0 : app.workspace) === null || _a === void 0 ? void 0 : _a.getActiveFile) === null || _b === void 0 ? void 0 : _b.call(_a)) || null;
+        }
+        catch (e) {
+            return null;
+        }
+    }
+    const sp = sourcePath || getActiveSourcePath(app);
+    // 1. Standard Obsidian link resolution
+    try {
+        const f = (_d = (_c = app === null || app === void 0 ? void 0 : app.metadataCache) === null || _c === void 0 ? void 0 : _c.getFirstLinkpathDest) === null || _d === void 0 ? void 0 : _d.call(_c, fp, sp);
+        if (f)
+            return f;
+    }
+    catch (e) { }
+    // 2. Direct path lookup
+    try {
+        const v = app === null || app === void 0 ? void 0 : app.vault;
+        if (v && typeof v.getAbstractFileByPath === 'function') {
+            const lower = fp.toLowerCase();
+            const candidates = lower.endsWith('.md') || lower.endsWith('.txt') ? [fp] : [fp + '.md', fp + '.txt'];
+            for (const p of candidates) {
+                const f = v.getAbstractFileByPath(p);
+                if (f)
+                    return f;
+            }
+        }
+    }
+    catch (e) { }
+    // 3. Basename match against all markdown files
+    try {
+        const files = ((_f = (_e = app === null || app === void 0 ? void 0 : app.vault) === null || _e === void 0 ? void 0 : _e.getMarkdownFiles) === null || _f === void 0 ? void 0 : _f.call(_e)) || [];
+        const normFp = fp.toLowerCase().replace(/\.md$/, '');
+        // Exact path match (ignoring extension)
+        const exactPath = files.find(f => {
+            const p = String(f.path || '').toLowerCase().replace(/\.md$/, '');
+            return p === normFp;
+        });
+        if (exactPath)
+            return exactPath;
+        // Basename match
+        const baseMatch = files.find(f => {
+            const name = String(f.name || f.path || '').split(/[\\\/]/).pop() || '';
+            return name.toLowerCase().replace(/\.md$/, '') === normFp;
+        });
+        if (baseMatch)
+            return baseMatch;
+    }
+    catch (e) { }
+    return null;
+}
+async function readWikiRefContent(app, inner, sourcePath, memo, opts = {}) {
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l;
+    const includeHeadingLine = (_a = opts.includeHeadingLine) !== null && _a !== void 0 ? _a : false;
+    const stripBlockId = (_b = opts.stripBlockId) !== null && _b !== void 0 ? _b : true;
+    const parsed = parseWikiRefInner(inner);
+    const file = resolveFile(app, parsed.filePart, sourcePath);
+    if (!file)
+        return null;
+    const cacheMemo = memo || new Map();
+    const data = await getFileData(app, file, cacheMemo);
+    // whole file
+    if (!parsed.heading && !parsed.blockId)
+        return data.text;
+    // block reference
+    if (parsed.blockId) {
+        // We ignore data.cache.blocks because we want to enforce our "paragraph-based" rule:
+        // a block is defined by surrounding empty lines.
+        const reLine = new RegExp(`\\^${parsed.blockId}\\s*$`);
+        let anchorLine = -1;
+        for (let i = 0; i < data.lines.length; i++) {
+            if (reLine.test(String(data.lines[i] || ''))) {
+                anchorLine = i;
+                break;
+            }
+        }
+        if (anchorLine < 0)
+            return null;
+        // Expand upwards and downwards until blank lines
+        let startLine = anchorLine;
+        while (startLine > 0 && String(data.lines[startLine - 1] || '').trim() !== '') {
+            startLine--;
+        }
+        let endLine = anchorLine;
+        while (endLine + 1 < data.lines.length && String(data.lines[endLine + 1] || '').trim() !== '') {
+            endLine++;
+        }
+        const slice = data.lines.slice(startLine, endLine + 1).join('\n');
+        if (!stripBlockId)
+            return slice;
+        const re = new RegExp(`\\s*\\^${parsed.blockId}\\s*$`, 'm');
+        return slice.replace(re, '');
+    }
+    // heading section
+    const headings = Array.isArray((_c = data.cache) === null || _c === void 0 ? void 0 : _c.headings) ? data.cache.headings : [];
+    const target = normalizeHeading(parsed.heading || '');
+    const sorted = headings.slice().sort((a, b) => { var _a, _b, _c, _d; return (((_b = (_a = a === null || a === void 0 ? void 0 : a.position) === null || _a === void 0 ? void 0 : _a.start) === null || _b === void 0 ? void 0 : _b.line) || 0) - (((_d = (_c = b === null || b === void 0 ? void 0 : b.position) === null || _c === void 0 ? void 0 : _c.start) === null || _d === void 0 ? void 0 : _d.line) || 0); });
+    const idx = sorted.findIndex((h) => normalizeHeading((h === null || h === void 0 ? void 0 : h.heading) || '') === target);
+    if (idx < 0)
+        return null;
+    const cur = sorted[idx];
+    const curLine = (_f = (_e = (_d = cur === null || cur === void 0 ? void 0 : cur.position) === null || _d === void 0 ? void 0 : _d.start) === null || _e === void 0 ? void 0 : _e.line) !== null && _f !== void 0 ? _f : 0;
+    const startLine = includeHeadingLine ? curLine : curLine + 1;
+    let endLine = data.lines.length - 1;
+    for (let i = idx + 1; i < sorted.length; i++) {
+        const h = sorted[i];
+        if (((_g = h === null || h === void 0 ? void 0 : h.level) !== null && _g !== void 0 ? _g : 0) <= ((_h = cur === null || cur === void 0 ? void 0 : cur.level) !== null && _h !== void 0 ? _h : 0)) {
+            endLine = ((_l = (_k = (_j = h === null || h === void 0 ? void 0 : h.position) === null || _j === void 0 ? void 0 : _j.start) === null || _k === void 0 ? void 0 : _k.line) !== null && _l !== void 0 ? _l : endLine) - 1;
+            break;
+        }
+    }
+    return data.lines.slice(Math.max(0, startLine), Math.min(data.lines.length, endLine + 1)).join('\n');
+}
+
+function norm(s) {
+    return String(s || '').toLowerCase();
+}
+const blockCandidatesCache = new Map();
+const blockCandidatesInflight = new Map();
+function withSupportedExt(path) {
+    const p = String(path || '');
+    const lower = p.toLowerCase();
+    if (lower.endsWith('.md') || lower.endsWith('.txt'))
+        return p;
+    if (/\.[a-z0-9]+$/i.test(p))
+        return p;
+    return p + '.md';
+}
+function buildCandidatesFromText(text) {
+    const lines = String(text || '').split(/\r?\n/);
+    const out = [];
+    const isBlank = (s) => String(s || '').trim() === '';
+    const blockIdRe = /\^([A-Za-z0-9-]+)\s*$/;
+    let i = 0;
+    while (i < lines.length) {
+        if (isBlank(lines[i])) {
+            i++;
+            continue;
+        }
+        // A block starts at the first non-blank line and ends at the next blank line
+        const start = i;
+        while (i < lines.length && !isBlank(lines[i])) {
+            i++;
+        }
+        const end = i - 1;
+        // Search for a block ID within the entire block (not just the last line)
+        // although Obsidian usually puts it at the end of a block.
+        let id = null;
+        let anchor = end;
+        for (let j = end; j >= start; j--) {
+            const m = blockIdRe.exec(lines[j]);
+            if (m) {
+                id = m[1];
+                anchor = j;
+                break;
+            }
+        }
+        const preview = lines.slice(start, end + 1).join('\n').trim();
+        out.push({
+            startLine: start,
+            endLine: end,
+            anchorLine: anchor,
+            id,
+            preview,
+        });
+    }
+    return out;
+}
+function warmBlockCandidates(app, file, inputEl) {
+    const path = String((file === null || file === void 0 ? void 0 : file.path) || '');
+    if (!path)
+        return;
+    if (blockCandidatesCache.has(path) || blockCandidatesInflight.has(path))
+        return;
+    const p = (async () => {
+        var _a, _b;
+        try {
+            const text = await ((_b = (_a = app === null || app === void 0 ? void 0 : app.vault) === null || _a === void 0 ? void 0 : _a.cachedRead) === null || _b === void 0 ? void 0 : _b.call(_a, file));
+            blockCandidatesCache.set(path, buildCandidatesFromText(text));
+            // Trigger refresh; AbstractInputSuggest listens to input events.
+            try {
+                inputEl.dispatchEvent(new Event('input'));
+            }
+            catch (e) { }
+        }
+        catch (e) {
+            blockCandidatesCache.set(path, []);
+        }
+        finally {
+            blockCandidatesInflight.delete(path);
+        }
+    })();
+    blockCandidatesInflight.set(path, p);
+}
+function makeId(existing) {
+    for (let tries = 0; tries < 20; tries++) {
+        const id = Math.random().toString(36).slice(2, 8);
+        if (!existing.has(id))
+            return id;
+    }
+    return Date.now().toString(36);
+}
+async function ensureBlockId(app, file, cand) {
+    var _a, _b, _c, _d;
+    const path = String((file === null || file === void 0 ? void 0 : file.path) || '');
+    if (!path)
+        return null;
+    const blockIdRe = /\^([A-Za-z0-9-]+)\s*$/;
+    const apply = (text) => {
+        const lines = String(text || '').split(/\r?\n/);
+        const anchorLine = Math.max(0, Math.min(cand.anchorLine, lines.length - 1));
+        const line = String(lines[anchorLine] || '');
+        const m = blockIdRe.exec(line);
+        if (m && m[1])
+            return { next: text, id: String(m[1]) };
+        const existing = new Set();
+        for (const ln of lines) {
+            const mm = blockIdRe.exec(String(ln || ''));
+            if (mm && mm[1])
+                existing.add(String(mm[1]));
+        }
+        const id = makeId(existing);
+        lines[anchorLine] = line.replace(/\s*$/, '') + ' ^' + id;
+        return { next: lines.join('\n'), id };
+    };
+    const v = app === null || app === void 0 ? void 0 : app.vault;
+    if (v && typeof v.process === 'function') {
+        let outId = null;
+        await v.process(file, (data) => {
+            const r = apply(data);
+            outId = r.id;
+            return r.next;
+        });
+        return outId;
+    }
+    const cur = await ((_b = (_a = app === null || app === void 0 ? void 0 : app.vault) === null || _a === void 0 ? void 0 : _a.cachedRead) === null || _b === void 0 ? void 0 : _b.call(_a, file));
+    const r = apply(cur);
+    if (r.next !== cur)
+        await ((_d = (_c = app === null || app === void 0 ? void 0 : app.vault) === null || _c === void 0 ? void 0 : _c.modify) === null || _d === void 0 ? void 0 : _d.call(_c, file, r.next));
+    return r.id;
+}
+function getLinkCtx(el) {
+    const v = String(el.value || '');
+    const cursor = typeof el.selectionStart === 'number' ? el.selectionStart : v.length;
+    const open = v.lastIndexOf('[[', cursor);
+    if (open < 0)
+        return null;
+    // 检查是否已经有闭合的 ]]
+    const close = v.indexOf(']]', open + 2);
+    // 核心逻辑修改：
+    // 1. 如果没有闭合的 ]]，光标必须在最后（即 ctx.inner 后面没有非空内容）
+    // 2. 如果有闭合的 ]]，光标必须紧贴在 ]] 之前
+    if (close >= 0) {
+        if (cursor !== close)
+            return null;
+    }
+    else {
+        // 没有闭合符号时，光标必须在 [[ 之后的末尾（且中间不能有换行）
+        // 这里我们检查从光标到行尾或者到下一个内容之间是否还有东西
+        const remaining = v.slice(cursor);
+        // 如果光标后面还有非空内容（且不是新的一行），则不触发
+        if (remaining.length > 0 && !remaining.startsWith('\n') && !remaining.startsWith('\r')) {
+            // 允许光标后只有空格或闭合括号的情况，否则认为不在末尾
+            if (!/^\s*$/.test(remaining))
+                return null;
+        }
+    }
+    const inner = v.slice(open + 2, cursor);
+    if (inner.includes('\n'))
+        return null;
+    if (inner.includes('|'))
+        return null;
+    return { open, close: close >= 0 ? close : null, cursor, inner };
+}
+function applyInsert(el, insert, shouldClose = false) {
+    const ctx = getLinkCtx(el);
+    if (!ctx)
+        return;
+    const v = String(el.value || '');
+    const closePos = ctx.close != null ? ctx.close : ctx.cursor;
+    const before = v.slice(0, ctx.open + 2);
+    const after = ctx.close != null ? v.slice(closePos) : ']]' + v.slice(ctx.cursor);
+    const next = before + insert + after;
+    const caret = (ctx.open + 2) + insert.length;
+    el.value = next;
+    try {
+        el.setSelectionRange(caret, caret);
+    }
+    catch (e) { }
+    // 如果不需要立即显示后续建议，就不触发 input 事件
+    // 或者通过某种方式通知 Suggest 停止
+    if (!shouldClose) {
+        el.dispatchEvent(new Event('input'));
+    }
+    el.focus();
+}
+function bestMatches(items, q, limit = 50) {
+    const query = norm(q).trim();
+    if (!query)
+        return items.slice(0, limit);
+    const scored = items
+        .map((it) => {
+        var _a;
+        const d = norm(((_a = it.search) !== null && _a !== void 0 ? _a : it.display));
+        const idx = d.indexOf(query);
+        const score = idx === 0 ? 0 : idx > 0 ? 1 : 2;
+        return { it, score, idx };
+    })
+        .filter((x) => x.idx >= 0)
+        .sort((a, b) => a.score - b.score || a.idx - b.idx);
+    return scored.slice(0, limit).map((x) => x.it);
+}
+class WikiLinkTextareaSuggest extends obsidian.AbstractInputSuggest {
+    constructor(app, inputEl) {
+        super(app, inputEl);
+        this.app = app;
+        this.inputEl = inputEl;
+        // AbstractInputSuggest 默认只监听 input 事件。
+        // 我们保留基本的 blur 关闭逻辑。
+        this.inputEl.addEventListener('blur', () => {
+            // 这里的延时是为了防止点击建议列表项时先触发了 blur 导致列表消失
+            setTimeout(() => {
+                if (!getLinkCtx(this.inputEl)) {
+                    this.close();
+                }
+            }, 200);
+        });
+        // 监听点击和按键，如果光标移动到了非正确位置，则关闭悬浮窗
+        const closeIfInvalid = () => {
+            setTimeout(() => {
+                if (!getLinkCtx(this.inputEl)) {
+                    this.close();
+                }
+            }, 0);
+        };
+        this.inputEl.addEventListener('click', closeIfInvalid);
+        this.inputEl.addEventListener('keyup', (e) => {
+            if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) {
+                closeIfInvalid();
+            }
+        });
+    }
+    getSuggestions(_inputStr) {
+        var _a, _b, _c, _d, _e, _f;
+        const ctx = getLinkCtx(this.inputEl);
+        if (!ctx)
+            return [];
+        const inner = ctx.inner;
+        const hash = inner.indexOf('#');
+        // [[file...]]
+        if (hash < 0) {
+            // Support block refs without '#': [[file^blockId]] / [[^blockId]] (current file)
+            const caret = inner.indexOf('^');
+            if (caret >= 0) {
+                // ... (保持块引用逻辑不变)
+                const filePart = inner.slice(0, caret).trim();
+                const q = inner.slice(caret + 1);
+                const file = resolveFile(this.app, filePart, '');
+                if (!file)
+                    return [];
+                const fileLink = withSupportedExt(String(file.path || file.name || filePart || ''));
+                const path = String((file === null || file === void 0 ? void 0 : file.path) || '');
+                const cached = path ? blockCandidatesCache.get(path) : undefined;
+                if (!cached)
+                    warmBlockCandidates(this.app, file, this.inputEl);
+                if (!cached && path && blockCandidatesInflight.has(path)) {
+                    return [{ display: '(Loading blocks...)' }];
+                }
+                const cands = cached || [];
+                const items = cands.map((c) => ({
+                    kind: 'block',
+                    file,
+                    fileLink,
+                    filePart,
+                    insertPrefix: filePart ? `${fileLink}^` : '^',
+                    display: c.preview || '^block',
+                    search: (c.preview || '') + (c.id ? ` ^${c.id}` : ''),
+                    candidate: c,
+                }));
+                return bestMatches(items, q);
+            }
+            // 文件搜索阶段：如果内容为空，不显示建议
+            const q = inner.trim();
+            if (!q)
+                return [];
+            const files = ((_c = (_b = (_a = this.app) === null || _a === void 0 ? void 0 : _a.vault) === null || _b === void 0 ? void 0 : _b.getMarkdownFiles) === null || _c === void 0 ? void 0 : _c.call(_b)) || [];
+            const items = files.map((f) => ({
+                display: String(f.path || f.name || ''),
+                insert: withSupportedExt(String(f.path || f.name || '')),
+            }));
+            return bestMatches(items, q);
+        }
+        const filePart = inner.slice(0, hash).trim(); // may be '' for current file
+        const sub = inner.slice(hash + 1);
+        const caret = sub.indexOf('^');
+        const file = resolveFile(this.app, filePart, '');
+        if (!file)
+            return [];
+        const fileLink = withSupportedExt(String(file.path || file.name || filePart || ''));
+        const cache = (_f = (_e = (_d = this.app) === null || _d === void 0 ? void 0 : _d.metadataCache) === null || _e === void 0 ? void 0 : _e.getFileCache) === null || _f === void 0 ? void 0 : _f.call(_e, file);
+        // [[file#^block]]
+        if (sub.startsWith('^') || caret === 0) {
+            const q = sub.slice(1);
+            const path = String((file === null || file === void 0 ? void 0 : file.path) || '');
+            const cached = path ? blockCandidatesCache.get(path) : undefined;
+            if (!cached)
+                warmBlockCandidates(this.app, file, this.inputEl);
+            if (!cached && path && blockCandidatesInflight.has(path)) {
+                return [{ display: '(Loading blocks...)' }];
+            }
+            const cands = cached || [];
+            const items = cands.map((c) => ({
+                kind: 'block',
+                file,
+                fileLink,
+                filePart,
+                insertPrefix: `${fileLink}#^`,
+                display: c.preview || '^block',
+                search: (c.preview || '') + (c.id ? ` ^${c.id}` : ''),
+                candidate: c,
+            }));
+            return bestMatches(items, q);
+        }
+        // [[file#heading...]] (and optionally heading^block)
+        if (caret < 0) {
+            const q = sub;
+            const headings = Array.isArray(cache === null || cache === void 0 ? void 0 : cache.headings) ? cache.headings : [];
+            const items = headings.map((h) => ({
+                display: String(h.heading || ''),
+                insert: `${fileLink}#${String(h.heading || '')}`,
+            }));
+            return bestMatches(items, q);
+        }
+        // [[file#heading^block]]
+        const headingPart = sub.slice(0, caret);
+        const q = sub.slice(caret + 1);
+        const path = String((file === null || file === void 0 ? void 0 : file.path) || '');
+        const cached = path ? blockCandidatesCache.get(path) : undefined;
+        if (!cached)
+            warmBlockCandidates(this.app, file, this.inputEl);
+        if (!cached && path && blockCandidatesInflight.has(path)) {
+            return [{ display: '(Loading blocks...)' }];
+        }
+        const cands = cached || [];
+        const items = cands.map((c) => ({
+            kind: 'block',
+            file,
+            fileLink,
+            filePart,
+            insertPrefix: `${fileLink}#${headingPart}^`,
+            display: c.preview || '^block',
+            search: (c.preview || '') + (c.id ? ` ^${c.id}` : ''),
+            candidate: c,
+        }));
+        return bestMatches(items, q);
+    }
+    renderSuggestion(item, el) {
+        el.addClass('vcp-wiki-suggest-item');
+        if (item.kind === 'block') {
+            const content = el.createDiv({ cls: 'vcp-wiki-suggest-content' });
+            content.setText(item.display);
+            if (item.fileLink) {
+                el.createDiv({ cls: 'vcp-wiki-suggest-meta', text: item.fileLink });
+            }
+        }
+        else {
+            el.textContent = item.display;
+        }
+    }
+    selectSuggestion(item) {
+        if (item && item.kind === 'block' && item.file && item.candidate && item.insertPrefix) {
+            void (async () => {
+                let id = item.candidate.id;
+                if (!id) {
+                    try {
+                        id = await ensureBlockId(this.app, item.file, item.candidate);
+                    }
+                    catch (e) {
+                        id = null;
+                    }
+                }
+                if (!id)
+                    return;
+                // 块引用选择后关闭
+                applyInsert(this.inputEl, item.insertPrefix + id, true);
+                this.close();
+            })();
+            return;
+        }
+        // 文件/标题选择后也关闭
+        if (item && item.insert) {
+            applyInsert(this.inputEl, item.insert, true);
+            this.close();
+        }
+    }
+}
+
+// src/views/PresetPanelView.ts
+class NewPresetModal extends obsidian.Modal {
+    constructor(app, onSubmit) {
+        super(app);
+        this.inputEl = null;
+        this.onSubmit = onSubmit;
+    }
+    onOpen() {
+        const contentEl = this.contentEl;
+        contentEl.empty();
+        contentEl.createEl('h3', { text: '新建预设' });
+        const row = contentEl.createDiv({ cls: 'form-row' });
+        row.createEl('label', { text: '名称' });
+        this.inputEl = row.createEl('input');
+        this.inputEl.type = 'text';
+        this.inputEl.style.width = '100%';
+        const buttons = contentEl.createDiv({ cls: 'modal-buttons' });
+        const okBtn = buttons.createEl('button', { text: '确定' });
+        const cancelBtn = buttons.createEl('button', { text: '取消' });
+        okBtn.addEventListener('click', () => {
+            const name = this.inputEl ? String(this.inputEl.value || '').trim() : null;
+            this.onSubmit(name || null);
+            this.close();
+        });
+        cancelBtn.addEventListener('click', () => {
+            this.onSubmit(null);
+            this.close();
+        });
+        this.inputEl.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                okBtn.click();
+            }
+        });
+        setTimeout(() => {
+            if (this.inputEl)
+                this.inputEl.focus();
+        }, 20);
+    }
+    onClose() {
+        this.contentEl.empty();
+    }
+}
+class PresetPanelView extends obsidian.ItemView {
+    constructor(app, leaf, plugin) {
+        super(leaf);
+        this.presetSelect = null;
+        this.loading = false;
+        this.currentPreset = null;
+        this.lastSavedPreset = null;
+        this.saving = false;
+        this.editMode = 'source';
+        // 追踪正在编辑的元素
+        this.editingElements = new Set();
+        // 防抖超时句柄
+        this._blurSaveTimeout = null;
+        this._lastExpandFailures = [];
+        this._resizeObservers = [];
+        this.app = app;
+        this.plugin = plugin;
+    }
+    getViewType() {
+        return 'vcptavern-preset-view';
+    }
+    getDisplayText() {
+        return 'VCPTavern 预设';
+    }
+    async onOpen() {
+        const container = this.containerEl;
+        container.empty();
+        const root = container.createDiv({ cls: 'vcptavern-root' });
+        // layout: vertical column so top controls are above the editor and editor fills width
+        // Removed inline style, relying on styles.css: .vcptavern-root { flex-direction: column; gap: 4px; }
+        try {
+            root.removeAttribute('style');
+        }
+        catch (e) { }
+        // top bar: controls and preset select in a single row
+        const topBar = root.createDiv({ cls: 'vcptavern-top' });
+        // Removed inline style, relying on styles.css: .vcptavern-top { display: flex; gap: 4px; }
+        try {
+            topBar.removeAttribute('style');
+        }
+        catch (e) { }
+        // order: 刷新, 预设下拉, 新建, 删除, 保存, 自动保存
+        this.refreshBtn = topBar.createEl('button', { text: '刷新' });
+        this.presetSelect = topBar.createEl('select');
+        // Ensure presetSelect takes up remaining space (redundant if CSS works, but required by task)
+        try {
+            this.presetSelect.style.flex = '1';
+        }
+        catch (e) { }
+        this.newBtn = topBar.createEl('button', { text: '新建' });
+        this.deleteBtn = topBar.createEl('button', { text: '删除' });
+        this.saveBtn = topBar.createEl('button', { text: '保存' });
+        const autosaveWrap = topBar.createDiv({ cls: 'autosave' });
+        autosaveWrap.createSpan({ text: '自动保存:' });
+        const autosaveToggle = autosaveWrap.createEl('input');
+        autosaveToggle.type = 'checkbox';
+        autosaveToggle.checked = !!this.plugin.settings.autosaveOnChange;
+        autosaveToggle.addEventListener('change', async () => {
+            this.plugin.settings.autosaveOnChange = autosaveToggle.checked;
+            await this.plugin.saveSettings();
+        });
+        // 新增：在“第一行（按钮行）和第二行（名称/描述行）之间”插入可条件显示的状态行
+        const statusRow = root.createDiv({ cls: 'vcptavern-status-row' });
+        this.statusEl = statusRow.createDiv({ cls: 'status' });
+        try {
+            this.statusEl.style.display = 'none';
+        }
+        catch (e) { }
+        const right = root.createDiv({ cls: 'vcptavern-right' });
+        this.rightContainer = right;
+        // make the right (main) container take full width and grow to fill available space
+        // Removed inline style, relying on styles.css: .vcptavern-right { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+        try {
+            right.removeAttribute('style');
+        }
+        catch (e) { }
+        // content container (now only holds the editor)
+        const content = right.createDiv({ cls: 'content-container' });
+        // ensure content area expands to fill the main container
+        // Removed inline style, relying on styles.css: .content-container { flex: 1; display: flex; flex-direction: column; }
+        try {
+            content.removeAttribute('style');
+        }
+        catch (e) { }
+        this.editorEl = content.createDiv({ cls: 'editor', attr: { style: 'flex:1;overflow:auto;' } }); // 移除 display:none
+        // name & desc (合并到一行，移除标签，使用 placeholder)
+        const nameDescRow = this.editorEl.createDiv({ cls: 'form-row name-desc-row' });
+        this.nameInput = nameDescRow.createEl('input');
+        this.nameInput.type = 'text';
+        this.nameInput.placeholder = '名称';
+        this.nameInput.style.flex = '1';
+        this.nameInput.readOnly = true; // 预设名称在服务器端与文件名绑定，不可更改
+        this.nameInput.classList.add('readonly-input'); // 可选：用于 CSS 样式控制
+        this.descInput = nameDescRow.createEl('input');
+        this.descInput.type = 'text';
+        this.descInput.placeholder = '描述';
+        this.descInput.style.flex = '1';
+        // rules header
+        const rulesHeader = this.editorEl.createDiv({ cls: 'rules-header' });
+        rulesHeader.createEl('h4', { text: '规则' });
+        this.addRuleBtn = rulesHeader.createEl('button', { text: '添加规则' });
+        this.rulesContainer = this.editorEl.createDiv({ cls: 'rules-container' });
+        this.refreshBtn.addEventListener('click', () => this.refreshPresets(true));
+        this.newBtn.addEventListener('click', async () => {
+            const modal = new NewPresetModal(this.app, async (name) => {
+                if (!name)
+                    return;
+                if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
+                    this.setStatus('名称不合法', 'error', 3000);
+                    return;
+                }
+                try {
+                    const auth = this.plugin._buildAuth();
+                    await savePreset(this.plugin.settings.baseUrl, name, { name, description: '', rules: [] }, auth);
+                    this.setStatus(`预设 ${name} 已创建`, 'success', 3000);
+                    await this.refreshPresets();
+                }
+                catch (e) {
+                    console.error(e);
+                    this.setStatus('创建预设失败，请查看控制台', 'error', 5000);
+                }
+            });
+            modal.open();
+        });
+        // register change handler for preset select (only once)
+        if (this.presetSelect) {
+            this.presetSelect.addEventListener('change', async () => {
+                const name = String(this.presetSelect.value || '').trim();
+                if (!name)
+                    return;
+                const noLocalChanges = this.currentPreset == null ||
+                    (this.lastSavedPreset != null &&
+                        JSON.stringify(this._normalizePresetForCompare(this.currentPreset)) ===
+                            JSON.stringify(this._normalizePresetForCompare(this.lastSavedPreset)));
+                if (!noLocalChanges) {
+                    const diffs = this._diffPresetContents(this.currentPreset, this.lastSavedPreset);
+                    const ruleIds = diffs
+                        .map((d) => {
+                        const match = d.match(/:([^:]+)$/);
+                        return match ? match[1] : null;
+                    })
+                        .filter((id) => id !== null);
+                    const uniqueRuleIds = Array.from(new Set(ruleIds));
+                    const ruleMsg = uniqueRuleIds.length > 0 ? `规则未保存: ${uniqueRuleIds.join(', ')}` : '存在未保存的本地更改';
+                    this.setStatus(`${ruleMsg}，已取消切换`, 'warning');
+                    if (this.currentPreset && this.currentPreset.name) {
+                        this.presetSelect.value = this.currentPreset.name;
+                    }
+                    else {
+                        this.presetSelect.value = '';
+                    }
+                    return;
+                }
+                try {
+                    const auth = this.plugin._buildAuth();
+                    const preset = await getPreset(this.plugin.settings.baseUrl, name, auth);
+                    this.loadIntoEditor(preset);
+                }
+                catch (err) {
+                    console.error(err);
+                    this.setStatus('加载预设失败: ' + (err && err.message ? err.message : String(err)), 'error', 5000);
+                }
+            });
+        }
+        this.deleteBtn.addEventListener('click', async () => {
+            const name = this.presetSelect ? String(this.presetSelect.value || '') : '';
+            if (!name) {
+                this.setStatus('未选择任何预设', 'warning', 3000);
+                return;
+            }
+            if (!window.confirm(`确定删除预设 "${name}" 吗？此操作不可撤销。`))
+                return;
+            try {
+                const auth = this.plugin._buildAuth();
+                await deletePreset(this.plugin.settings.baseUrl, name, auth);
+                if (typeof this.plugin.deletePresetSource === 'function') {
+                    this.plugin.deletePresetSource(name);
+                }
+                this.setStatus(`预设 ${name} 已删除`, 'success', 3000);
+                this.currentPreset = null;
+                this.lastSavedPreset = null;
+                if (this.rulesContainer)
+                    this.rulesContainer.innerHTML = '';
+                if (this.nameInput)
+                    this.nameInput.value = '';
+                if (this.descInput)
+                    this.descInput.value = '';
+                await this.refreshPresets();
+                if (this.presetSelect) {
+                    this.presetSelect.value = '';
+                }
+            }
+            catch (e) {
+                console.error(e);
+                this.setStatus('删除预设失败，请查看控制台', 'error', 5000);
+            }
+        });
+        this.saveBtn.addEventListener('click', async () => {
+            await this.saveCurrentPreset(true);
+        });
+        this.addRuleBtn.addEventListener('click', () => {
+            if (!this.currentPreset) {
+                this.setStatus('请先选择或加载一个预设', 'warning', 3000);
+                return;
+            }
+            // 展开新规则，收起其他所有规则
+            if (this.currentPreset.rules) {
+                this.currentPreset.rules.forEach((r) => (r.collapsed = true));
+            }
+            const tmpId = `rule-${Date.now()}`;
+            const newRule = {
+                id: tmpId,
+                name: '新规则',
+                enabled: true,
+                type: 'relative',
+                position: 'before',
+                target: 'system',
+                content: { role: 'system', content: '' },
+                collapsed: false, // 新规则默认展开
+            };
+            this.currentPreset.rules = this.currentPreset.rules || [];
+            this.currentPreset.rules.push(newRule);
+            this.renderRules(newRule.id);
+            // 创建临时规则后不要立即自动保存，等待用户填写内容再由自动保存或手动保存触发
+        });
+        // this.nameInput.addEventListener('input', () => {
+        //   if (!this.currentPreset) return;
+        //   this.currentPreset.name = String(this.nameInput.value || '').trim();
+        //   this.maybeAutoSave();
+        // });
+        this.nameInput.addEventListener('focus', () => {
+            this.editingElements.add(this.nameInput);
+        });
+        this.nameInput.addEventListener('blur', () => {
+            this.editingElements.delete(this.nameInput);
+        });
+        this.descInput.addEventListener('input', () => {
+            if (!this.currentPreset)
+                return;
+            this.currentPreset.description = String(this.descInput.value || '');
+            // Removed maybeAutoSave() to prevent frequent triggers during typing
+        });
+        this.descInput.addEventListener('focus', () => {
+            this.editingElements.add(this.descInput);
+        });
+        this.descInput.addEventListener('blur', () => {
+            this.editingElements.delete(this.descInput);
+        });
+        // 添加 focusout 监听器，在输入控件失焦时触发防抖的自动保存
+        this.rightContainer.addEventListener('focusout', (event) => {
+            // 检查失焦的元素是否是输入控件
+            const target = event.target;
+            if (target && (target.matches('input,textarea,select') || target.closest('input,textarea,select'))) {
+                // 清除之前的超时
+                if (this._blurSaveTimeout !== null) {
+                    clearTimeout(this._blurSaveTimeout);
+                }
+                // 设置新的防抖超时
+                this._blurSaveTimeout = window.setTimeout(() => {
+                    this._blurSaveTimeout = null;
+                    this.maybeAutoSave();
+                }, 200);
+            }
+        });
+        await this.refreshPresets();
+    } // end onOpen
+    onClose() {
+        try {
+            if (this._blurSaveTimeout !== null) {
+                clearTimeout(this._blurSaveTimeout);
+                this._blurSaveTimeout = null;
+            }
+        }
+        catch (e) { }
+        try {
+            if (this._resizeObservers.length > 0) {
+                this._resizeObservers.forEach((ro) => {
+                    try {
+                        ro.disconnect();
+                    }
+                    catch (e) { }
+                });
+                this._resizeObservers = [];
+            }
+        }
+        catch (e) { }
+    }
+    async refreshPresets(forceLoadCurrent) {
+        const baseUrl = this.plugin.settings.baseUrl || '';
+        if (!baseUrl) {
+            this.setStatus('请在设置页配置 baseUrl', 'error', 5000);
+            return;
+        }
+        this.setLoading(true);
+        try {
+            const auth = this.plugin._buildAuth();
+            let names = await listPresets(baseUrl, auth);
+            // --- Filter out excluded presets from settings ---
+            const excludedRaw = this.plugin.settings.excludedPresets || '';
+            const excludedSet = new Set(excludedRaw.split(/[\n,]+/).map((s) => s.trim()).filter((s) => s.length > 0));
+            if (excludedSet.size > 0 && Array.isArray(names)) {
+                names = names.filter((name) => !excludedSet.has(name));
+            }
+            const localKeys = typeof this.plugin.getPresetSourceKeys === 'function' ? this.plugin.getPresetSourceKeys() : [];
+            const prefix = String(baseUrl || '') + '::';
+            const localNames = localKeys
+                .filter((k) => typeof k === 'string' && k.startsWith(prefix))
+                .map((k) => k.slice(prefix.length));
+            const serverSet = new Set(names || []);
+            const missingLocal = localNames.filter((n) => n && !serverSet.has(n));
+            if (missingLocal.length > 0) {
+                for (const missingName of missingLocal) {
+                    if (excludedSet.has(missingName))
+                        continue;
+                    try {
+                        if (typeof this.plugin.getPresetSourceMap !== 'function')
+                            continue;
+                        const localMap = this.plugin.getPresetSourceMap(missingName) || {};
+                        const localValues = Object.values(localMap || {}).map((v) => String(v !== null && v !== void 0 ? v : ''));
+                        const hasRefs = localValues.some((v) => extractWikiRefs(v).length > 0);
+                        if (!hasRefs) {
+                            if (typeof this.plugin.deletePresetSource === 'function') {
+                                this.plugin.deletePresetSource(missingName);
+                            }
+                            continue;
+                        }
+                        const ok = window.confirm(`服务器缺失预设 "${missingName}"，本地包含引用内容，是否创建新预设并同步本地源码？`);
+                        if (!ok)
+                            continue;
+                        const rules = Object.keys(localMap || {}).map((rid) => {
+                            var _a;
+                            return ({
+                                id: String(rid),
+                                name: String(rid),
+                                enabled: true,
+                                type: 'relative',
+                                position: 'before',
+                                target: 'system',
+                                content: { role: 'system', content: '' },
+                                contentRaw: String((_a = localMap[rid]) !== null && _a !== void 0 ? _a : ''),
+                                collapsed: true,
+                            });
+                        });
+                        const draftPreset = { name: missingName, description: '', rules };
+                        const presetToSave = await this._buildPresetForSave(draftPreset);
+                        await savePreset(baseUrl, missingName, presetToSave, auth);
+                        if (!serverSet.has(missingName)) {
+                            names.push(missingName);
+                            serverSet.add(missingName);
+                        }
+                        this.setStatus(`已创建预设 ${missingName}`, 'success', 3000);
+                    }
+                    catch (e) {
+                        const msg = e && e.message ? e.message : String(e);
+                        this.setStatus(`创建预设 ${missingName} 失败: ${msg}`, 'error', 5000);
+                    }
+                }
+            }
+            if (!this.presetSelect)
+                return;
+            this.presetSelect.innerHTML = '';
+            if (!names || names.length === 0) {
+                const opt = new Option('(无预设)', '');
+                opt.disabled = true;
+                this.presetSelect.add(opt);
+                this.presetSelect.value = '';
+                return;
+            }
+            // add placeholder prompt (do not auto-load)
+            const placeholder = new Option('(请选择预设)', '');
+            placeholder.disabled = true;
+            this.presetSelect.add(placeholder);
+            names.forEach((name) => {
+                this.presetSelect.add(new Option(name, name));
+            });
+            // keep selection if possible
+            if (this.currentPreset && this.currentPreset.name) {
+                try {
+                    this.presetSelect.value = this.currentPreset.name;
+                }
+                catch (e) { }
+            }
+            else {
+                this.presetSelect.value = '';
+            }
+            // If this refresh was triggered by user (forceLoadCurrent=true) and there's a selected value,
+            // attempt to load it into the editor only when it's safe (no local unsaved changes).
+            const force = !!forceLoadCurrent;
+            if (force) {
+                const selectedName = String((this.presetSelect && this.presetSelect.value) || '').trim();
+                if (selectedName) {
+                    try {
+                        const noLocalChanges = this.currentPreset == null ||
+                            JSON.stringify(this._normalizePresetForCompare(this.currentPreset)) ===
+                                JSON.stringify(this._normalizePresetForCompare(this.lastSavedPreset));
+                        if (noLocalChanges) {
+                            const preset = await getPreset(this.plugin.settings.baseUrl, selectedName, auth);
+                            await this.loadIntoEditor(preset);
+                        }
+                        else {
+                            // Do not overwrite local unsaved changes; inform via status (no Notice)
+                            const diffs = this._diffPresetContents(this.currentPreset, this.lastSavedPreset);
+                            const ruleIds = diffs
+                                .map(d => {
+                                const match = d.match(/:([^:]+)$/);
+                                return match ? match[1] : null;
+                            })
+                                .filter(id => id !== null);
+                            const uniqueRuleIds = Array.from(new Set(ruleIds));
+                            const ruleMsg = uniqueRuleIds.length > 0 ? `规则未保存: ${uniqueRuleIds.join(', ')}` : '存在未保存的本地更改';
+                            this.setStatus(`${ruleMsg}，刷新未加载预设`, 'warning');
+                        }
+                    }
+                    catch (err) {
+                        console.error(err);
+                        this.setStatus('加载预设失败: ' + (err && err.message ? err.message : String(err)), 'error', 5000);
+                    }
+                }
+            }
+        }
+        catch (err) {
+            console.error('refreshPresets error', err);
+            this.setStatus('刷新预设失败: ' + (err && err.message ? err.message : String(err)), 'error', 5000);
+        }
+        finally {
+            this.setLoading(false);
+        }
+    }
+    setLoading(flag) {
+        this.loading = flag;
+        if (this.refreshBtn) {
+            this.refreshBtn.textContent = flag ? '刷新中…' : '刷新';
+            if (flag)
+                this.refreshBtn.setAttribute('disabled', 'true');
+            else
+                this.refreshBtn.removeAttribute('disabled');
+        }
+    }
+    // helper: validate preset
+    validatePreset(preset) {
+        var _a, _b;
+        if (!preset)
+            return { ok: false, message: '预设为空' };
+        const name = String(preset.name || '').trim();
+        if (!name)
+            return { ok: false, message: '预设名称不能为空' };
+        if (!/^[a-zA-Z0-9_-]+$/.test(name))
+            return { ok: false, message: '预设名称只能包含英文字母、数字、下划线和连字符' };
+        if (!Array.isArray(preset.rules))
+            return { ok: true };
+        for (let i = 0; i < preset.rules.length; i++) {
+            const r = preset.rules[i];
+            if (!r.id)
+                return { ok: false, message: `规则 ${i + 1} 缺少 id` };
+            if (!r.name || String(r.name).trim() === '')
+                return { ok: false, message: `规则 ${i + 1} 的 name 不能为空` };
+            if (r.type === 'relative' || r.type === 'embed') {
+                if (!['before', 'after'].includes(r.position))
+                    return { ok: false, message: `规则 ${i + 1} 的 position 非法` };
+                if (!r.target)
+                    return { ok: false, message: `规则 ${i + 1} 的 target 不能为空` };
+            }
+            else if (r.type === 'depth') {
+                if (!r.depth || Number(r.depth) < 1)
+                    return { ok: false, message: `规则 ${i + 1} 的 depth 必须 >= 1` };
+            }
+            const txt = String((_b = (_a = r.contentRaw) !== null && _a !== void 0 ? _a : (r.content && r.content.content)) !== null && _b !== void 0 ? _b : '');
+            if (txt.trim() === '')
+                return { ok: false, message: `规则 ${i + 1} 的 content 不能为空` };
+            if (txt.length > 5000)
+                return { ok: false, message: `规则 ${i + 1} 的 content 超过 5000 字符` };
+        }
+        return { ok: true };
+    }
+    // deep clone
+    deepClone(v) {
+        return JSON.parse(JSON.stringify(v));
+    }
+    async saveCurrentPreset(manual) {
+        if (this.saving)
+            return false;
+        if (!this.currentPreset) {
+            if (manual)
+                this.setStatus('没有加载的预设可保存', 'warning', 3000);
+            return false;
+        }
+        // sync values from DOM to currentPreset before validation
+        try {
+            this.syncEditorValues();
+        }
+        catch (e) { }
+        if (typeof this.plugin.setPresetSourceMap === 'function' && this.currentPreset && this.currentPreset.name) {
+            const m = {};
+            const rs = Array.isArray(this.currentPreset.rules) ? this.currentPreset.rules : [];
+            rs.forEach((r) => {
+                var _a;
+                const id = String((r && r.id) || '');
+                if (!id)
+                    return;
+                m[id] = String((_a = r.contentRaw) !== null && _a !== void 0 ? _a : '');
+            });
+            this.plugin.setPresetSourceMap(this.currentPreset.name, m);
+        }
+        const presetToSave = await this._buildPresetForSave(this.currentPreset);
+        try {
+            this._applyViewFromPreset(presetToSave);
+        }
+        catch (e) { }
+        const expandFailures = this._lastExpandFailures || [];
+        if (expandFailures.length > 0) {
+            const msg = '引用展开失败（保留原文保存）: ' + expandFailures.slice(0, 3).join(', ');
+            this.setStatus(msg, 'warning', 5000);
+        }
+        const v = this.validatePreset(this.currentPreset);
+        if (!v.ok) {
+            const msg = '验证失败: ' + (v.message || '请检查字段');
+            this.setStatus(msg, 'error', 5000);
+            return false;
+        }
+        this.saving = true;
+        this.setStatus('保存中...', 'loading');
+        const inputs = this.rightContainer.querySelectorAll('input,select,textarea,button');
+        inputs.forEach((el) => (el.disabled = true));
+        try {
+            const auth = this.plugin._buildAuth();
+            const resp = await savePreset(this.plugin.settings.baseUrl, this.currentPreset.name, presetToSave, auth);
+            const newName = (resp && resp.name) || this.currentPreset.name;
+            const fresh = await getPreset(this.plugin.settings.baseUrl, newName, auth);
+            const diffs = this._diffPresetContents(presetToSave, fresh);
+            if (diffs.length > 0) {
+                const msg = '服务器保存结果与本地展开内容不一致: ' + diffs.slice(0, 3).join(', ');
+                this.setStatus(msg, 'warning', 5000);
+            }
+            await this.loadIntoEditor(fresh);
+            await this.refreshPresets();
+            if (this.presetSelect) {
+                try {
+                    this.presetSelect.value = newName;
+                }
+                catch (e) { }
+            }
+            this.setStatus('保存成功', 'success', 3000);
+            return true;
+        }
+        catch (err) {
+            console.error('save error', err);
+            const msg = err && err.message ? err.message : String(err);
+            if (msg.indexOf('401') !== -1 || msg.indexOf('403') !== -1) {
+                this.setStatus('认证失败，请检查设置', 'error', 5000);
+            }
+            else {
+                this.setStatus('保存失败: ' + msg, 'error', 5000);
+            }
+            return false;
+        }
+        finally {
+            this.saving = false;
+            inputs.forEach((el) => (el.disabled = false));
+        }
+    }
+    maybeAutoSave() {
+        if (!this.plugin.settings.autosaveOnChange)
+            return;
+        if (this.saving)
+            return;
+        if (!this.currentPreset)
+            return;
+        // 暂停自动保存以避免输入时频繁触发
+        if (this.editingElements.size > 0) {
+            this.setStatus('编辑中，自动保存已暂停', 'info');
+            return;
+        }
+        // sync DOM back to model before auto-save checks
+        try {
+            this.syncEditorValues();
+        }
+        catch (e) { }
+        // 如果存在未完成的临时规则（id 以 rule- 开头且 content 为空），暂停自动保存
+        const rules = this.currentPreset.rules || [];
+        const hasIncompleteTmp = rules.some((r) => { var _a, _b; return r && r.id && String(r.id).startsWith('rule-') && String((_b = (_a = r.contentRaw) !== null && _a !== void 0 ? _a : (r.content && r.content.content)) !== null && _b !== void 0 ? _b : '').trim() === ''; });
+        if (hasIncompleteTmp) {
+            this.setStatus('存在未完成的临时规则，自动保存已暂停', 'warning');
+            return;
+        }
+        // 先做一次快速验证，若不通过则中止自动保存并在状态栏提示
+        const v = this.validatePreset(this.currentPreset);
+        if (!v.ok) {
+            this.setStatus('自动保存中止: ' + (v.message || '验证失败'), 'warning');
+            return;
+        }
+        this.saveCurrentPreset(false).catch((e) => {
+            console.error('autosave error', e);
+            this.setStatus('自动保存失败', 'error');
+        });
+    }
+    hasReferencedFilePath(path) {
+        const p = String(path || '');
+        if (!p)
+            return false;
+        const refs = this.getReferencedFilePaths();
+        return refs.includes(p);
+    }
+    getReferencedFilePaths() {
+        var _a, _b;
+        const preset = this.currentPreset;
+        if (!preset || !Array.isArray(preset.rules))
+            return [];
+        const sourcePath = (() => {
+            var _a, _b, _c;
+            try {
+                const f = (_c = (_b = (_a = this.app) === null || _a === void 0 ? void 0 : _a.workspace) === null || _b === void 0 ? void 0 : _b.getActiveFile) === null || _c === void 0 ? void 0 : _c.call(_b);
+                return f && f.path ? String(f.path) : '';
+            }
+            catch (e) {
+                return '';
+            }
+        })();
+        const out = [];
+        const seen = new Set();
+        for (const r of preset.rules) {
+            const raw = String((_b = (_a = r === null || r === void 0 ? void 0 : r.contentRaw) !== null && _a !== void 0 ? _a : ((r === null || r === void 0 ? void 0 : r.content) && r.content.content)) !== null && _b !== void 0 ? _b : '');
+            if (raw.indexOf('[[') < 0)
+                continue;
+            const refs = extractWikiRefs(raw);
+            if (refs.length === 0)
+                continue;
+            for (const ref of refs) {
+                const f = resolveFile(this.app, ref.filePart, sourcePath);
+                const p = f && f.path ? String(f.path) : '';
+                if (!p)
+                    continue;
+                if (seen.has(p))
+                    continue;
+                seen.add(p);
+                out.push(p);
+            }
+        }
+        return out;
+    }
+    async autoSaveOnReferencedChange() {
+        if (!this.plugin.settings.autosaveOnChange)
+            return false;
+        if (this.saving)
+            return false;
+        if (!this.currentPreset)
+            return false;
+        if (this.editingElements.size > 0) {
+            this.setStatus('编辑中，自动保存已暂停', 'info');
+            return false;
+        }
+        try {
+            this.syncEditorValues();
+        }
+        catch (e) { }
+        const rules = this.currentPreset.rules || [];
+        const hasIncompleteTmp = rules.some((r) => { var _a, _b; return r && r.id && String(r.id).startsWith('rule-') && String((_b = (_a = r.contentRaw) !== null && _a !== void 0 ? _a : (r.content && r.content.content)) !== null && _b !== void 0 ? _b : '').trim() === ''; });
+        if (hasIncompleteTmp) {
+            this.setStatus('存在未完成的临时规则，自动保存已暂停', 'warning');
+            return false;
+        }
+        const v = this.validatePreset(this.currentPreset);
+        if (!v.ok) {
+            this.setStatus('自动保存中止: ' + (v.message || '验证失败'), 'warning');
+            return false;
+        }
+        try {
+            return await this.saveCurrentPreset(false);
+        }
+        catch (e) {
+            console.error('autosave error', e);
+            this.setStatus('自动保存失败', 'error');
+            return false;
+        }
+    }
+    renderRules(scrollToId) {
+        if (!this.rulesContainer)
+            return;
+        if (this._resizeObservers.length > 0) {
+            this._resizeObservers.forEach((ro) => {
+                try {
+                    ro.disconnect();
+                }
+                catch (e) { }
+            });
+            this._resizeObservers = [];
+        }
+        this.editingElements.clear();
+        this.rulesContainer.innerHTML = '';
+        if (!this.currentPreset || !Array.isArray(this.currentPreset.rules))
+            return;
+        this.currentPreset.rules.forEach((rule, idx) => {
+            var _a, _b, _c;
+            // 确保规则有 collapsed 状态
+            if (rule.collapsed === undefined) {
+                rule.collapsed = true;
+            }
+            const card = this.rulesContainer.createDiv({ cls: 'rule-card' });
+            card.dataset.ruleId = rule.id || '';
+            if (rule.collapsed) {
+                card.classList.add('collapsed');
+            }
+            if (scrollToId === rule.id) {
+                requestAnimationFrame(() => {
+                    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                });
+            }
+            const header = card.createDiv({ cls: 'rule-card-header' });
+            const enabledCheckbox = header.createEl('input');
+            enabledCheckbox.type = 'checkbox';
+            enabledCheckbox.checked = !!rule.enabled;
+            enabledCheckbox.addEventListener('change', () => {
+                rule.enabled = enabledCheckbox.checked;
+                this.maybeAutoSave();
+            });
+            enabledCheckbox.addEventListener('focus', () => {
+                this.editingElements.add(enabledCheckbox);
+            });
+            enabledCheckbox.addEventListener('blur', () => {
+                this.editingElements.delete(enabledCheckbox);
+            });
+            // 新增：收起/展开按钮
+            const collapseBtn = header.createEl('button', { cls: 'collapse-btn' });
+            collapseBtn.textContent = rule.collapsed ? '▶' : '▼';
+            collapseBtn.addEventListener('click', () => {
+                const targetCollapsed = !rule.collapsed;
+                if (!targetCollapsed) {
+                    // 如果要展开当前规则，先收起其他所有规则
+                    if (this.currentPreset && Array.isArray(this.currentPreset.rules)) {
+                        this.currentPreset.rules.forEach((r) => (r.collapsed = true));
+                    }
+                }
+                rule.collapsed = targetCollapsed;
+                this.renderRules(targetCollapsed ? undefined : rule.id);
+            });
+            const titleInput = header.createEl('input');
+            titleInput.type = 'text';
+            titleInput.value = rule.name || '';
+            titleInput.style.flex = '1';
+            titleInput.addEventListener('input', () => {
+                rule.name = String(titleInput.value || '').trim();
+                // Removed maybeAutoSave() to prevent frequent triggers during typing
+            });
+            titleInput.addEventListener('focus', () => {
+                this.editingElements.add(titleInput);
+            });
+            titleInput.addEventListener('blur', () => {
+                this.editingElements.delete(titleInput);
+            });
+            // 1. 类型 (Type) - 移动到 Header
+            const typeSelect = header.createEl('select');
+            const typePlaceholder = new Option('类型', '');
+            typePlaceholder.disabled = true;
+            typeSelect.add(typePlaceholder);
+            typeSelect.add(new Option('相对注入', 'relative'));
+            typeSelect.add(new Option('深度注入', 'depth'));
+            typeSelect.add(new Option('嵌入', 'embed'));
+            typeSelect.value = rule.type || 'relative';
+            typeSelect.addEventListener('change', () => {
+                rule.type = typeSelect.value;
+                this.renderRules(rule.id); // 重新渲染以切换相对/深度字段
+                this.maybeAutoSave();
+            });
+            typeSelect.addEventListener('focus', () => {
+                this.editingElements.add(typeSelect);
+            });
+            typeSelect.addEventListener('blur', () => {
+                this.editingElements.delete(typeSelect);
+            });
+            const upBtn = header.createEl('button', { text: '↑' });
+            const downBtn = header.createEl('button', { text: '↓' });
+            const deleteBtn = header.createEl('button', { cls: 'delete-btn', text: '删除' });
+            upBtn.addEventListener('click', () => {
+                if (!this.currentPreset)
+                    return;
+                if (idx <= 0)
+                    return;
+                const rules = this.currentPreset.rules;
+                [rules[idx - 1], rules[idx]] = [rules[idx], rules[idx - 1]];
+                this.renderRules();
+                this.maybeAutoSave();
+            });
+            downBtn.addEventListener('click', () => {
+                if (!this.currentPreset)
+                    return;
+                const rules = this.currentPreset.rules;
+                if (idx >= rules.length - 1)
+                    return;
+                [rules[idx + 1], rules[idx]] = [rules[idx], rules[idx + 1]];
+                this.renderRules();
+                this.maybeAutoSave();
+            });
+            deleteBtn.addEventListener('click', () => {
+                if (!this.currentPreset)
+                    return;
+                if (!window.confirm(`确定删除规则 "${rule.name || rule.id}" 吗？`))
+                    return;
+                try {
+                    const presetName = String(this.currentPreset && this.currentPreset.name ? this.currentPreset.name : '');
+                    const rid = String(rule && rule.id ? rule.id : '');
+                    if (presetName && rid && typeof this.plugin.getPresetSourceMap === 'function' && typeof this.plugin.setPresetSourceMap === 'function') {
+                        const m = Object.assign({}, this.plugin.getPresetSourceMap(presetName) || {});
+                        if (Object.prototype.hasOwnProperty.call(m, rid)) {
+                            delete m[rid];
+                            this.plugin.setPresetSourceMap(presetName, m);
+                        }
+                    }
+                }
+                catch (e) { }
+                this.currentPreset.rules = this.currentPreset.rules.filter((r) => r.id !== rule.id);
+                this.renderRules();
+                this.maybeAutoSave();
+            });
+            const body = card.createDiv({ cls: 'rule-card-body' });
+            // --- 顶部控制行 (角色, [位置/目标] 或 [深度]) ---
+            const controlRow = body.createDiv({ cls: 'form-row form-row-group' });
+            // 2. 角色 (Role) - 仅在非 embed 类型时显示
+            if (typeSelect.value !== 'embed') {
+                const roleSelect = controlRow.createEl('select');
+                const rolePlaceholder = new Option('角色', '');
+                rolePlaceholder.disabled = true;
+                roleSelect.add(rolePlaceholder);
+                roleSelect.add(new Option('system', 'system'));
+                roleSelect.add(new Option('user', 'user'));
+                roleSelect.add(new Option('assistant', 'assistant'));
+                roleSelect.value = (rule.content && rule.content.role) || 'system';
+                roleSelect.addEventListener('change', () => {
+                    rule.content = rule.content || {};
+                    rule.content.role = roleSelect.value;
+                    this.maybeAutoSave();
+                });
+                roleSelect.addEventListener('focus', () => {
+                    this.editingElements.add(roleSelect);
+                });
+                roleSelect.addEventListener('blur', () => {
+                    this.editingElements.delete(roleSelect);
+                });
+            }
+            if (typeSelect.value === 'relative' || typeSelect.value === 'embed') {
+                // 3. 目标 (Target)
+                const targetSelect = controlRow.createEl('select');
+                const targetPlaceholder = new Option('目标', '');
+                targetPlaceholder.disabled = true;
+                targetSelect.add(targetPlaceholder);
+                targetSelect.add(new Option('系统提示', 'system'));
+                targetSelect.add(new Option('最后的用户消息', 'last_user'));
+                targetSelect.value = rule.target || 'system';
+                targetSelect.addEventListener('change', () => {
+                    rule.target = targetSelect.value;
+                    this.maybeAutoSave();
+                });
+                targetSelect.addEventListener('focus', () => {
+                    this.editingElements.add(targetSelect);
+                });
+                targetSelect.addEventListener('blur', () => {
+                    this.editingElements.delete(targetSelect);
+                });
+                // 4. 位置 (Position)
+                const posSelect = controlRow.createEl('select');
+                const posPlaceholder = new Option('位置', '');
+                posPlaceholder.disabled = true;
+                posSelect.add(posPlaceholder);
+                posSelect.add(new Option('之前', 'before'));
+                posSelect.add(new Option('之后', 'after'));
+                posSelect.value = rule.position || 'before';
+                posSelect.addEventListener('change', () => {
+                    rule.position = posSelect.value;
+                    this.maybeAutoSave();
+                });
+                posSelect.addEventListener('focus', () => {
+                    this.editingElements.add(posSelect);
+                });
+                posSelect.addEventListener('blur', () => {
+                    this.editingElements.delete(posSelect);
+                });
+            }
+            else if (typeSelect.value === 'depth') {
+                // 3. 深度 (Depth)
+                const depthInput = controlRow.createEl('input');
+                depthInput.type = 'number';
+                depthInput.min = '1';
+                depthInput.placeholder = '深度';
+                depthInput.value = String(rule.depth || 1);
+                depthInput.addEventListener('input', () => {
+                    rule.depth = Math.max(1, parseInt(depthInput.value || '1', 10));
+                    // Removed maybeAutoSave() to prevent frequent triggers during typing
+                });
+                depthInput.addEventListener('focus', () => {
+                    this.editingElements.add(depthInput);
+                });
+                depthInput.addEventListener('blur', () => {
+                    this.editingElements.delete(depthInput);
+                });
+            }
+            // 切换按钮放在位置下拉菜单/深度输入框后面
+            const modeBtn = controlRow.createEl('button', { cls: 'mode-toggle-btn', text: this.editMode === 'source' ? '源' : '阅' });
+            modeBtn.title = this.editMode === 'source' ? '切换到阅览模式' : '切换到源码模式';
+            modeBtn.addEventListener('click', () => {
+                this.editMode = this.editMode === 'source' ? 'preview' : 'source';
+                this.renderRules(rule.id);
+            });
+            const sourceRow = body.createDiv({ cls: 'form-row' });
+            if (this.editMode !== 'source')
+                sourceRow.style.display = 'none';
+            const sourceArea = sourceRow.createEl('textarea');
+            sourceArea.classList.add('rule-content-source');
+            const fallbackSource = String((_a = (rule.content && rule.content.content)) !== null && _a !== void 0 ? _a : '');
+            sourceArea.value = String((_b = rule.contentRaw) !== null && _b !== void 0 ? _b : fallbackSource);
+            sourceArea.placeholder = '源码';
+            sourceArea.style.width = '100%';
+            sourceArea.style.height = rule.height || '180px';
+            sourceArea.addEventListener('input', () => {
+                rule.contentRaw = sourceArea.value;
+                // Removed maybeAutoSave() to prevent frequent triggers during typing
+            });
+            sourceArea.addEventListener('focus', () => {
+                this.editingElements.add(sourceArea);
+            });
+            sourceArea.addEventListener('blur', () => {
+                this.editingElements.delete(sourceArea);
+            });
+            try {
+                new WikiLinkTextareaSuggest(this.app, sourceArea);
+            }
+            catch (e) { }
+            const viewRow = body.createDiv({ cls: 'form-row' });
+            if (this.editMode !== 'preview')
+                viewRow.style.display = 'none';
+            const viewArea = viewRow.createEl('textarea');
+            viewArea.classList.add('rule-content-view');
+            viewArea.value = String((_c = (rule.content && rule.content.content)) !== null && _c !== void 0 ? _c : '');
+            viewArea.placeholder = '阅览（服务器）';
+            viewArea.style.width = '100%';
+            viewArea.style.height = rule.height || '180px';
+            viewArea.readOnly = true;
+            // 同步高度逻辑
+            const ro = new ResizeObserver((entries) => {
+                for (const entry of entries) {
+                    const target = entry.target;
+                    const height = target.style.height;
+                    if (height && height !== rule.height) {
+                        rule.height = height;
+                        if (target === sourceArea) {
+                            viewArea.style.height = height;
+                        }
+                        else {
+                            sourceArea.style.height = height;
+                        }
+                    }
+                }
+            });
+            ro.observe(sourceArea);
+            ro.observe(viewArea);
+            this._resizeObservers.push(ro);
+        });
+    }
+    // synchronize DOM inputs back to this.currentPreset before validation/saving
+    syncEditorValues() {
+        var _a;
+        if (!this.currentPreset)
+            return;
+        // try {
+        //   this.currentPreset.name = String(this.nameInput?.value || '').trim();
+        // } catch (e) {}
+        try {
+            this.currentPreset.description = String(((_a = this.descInput) === null || _a === void 0 ? void 0 : _a.value) || '');
+        }
+        catch (e) { }
+        this.currentPreset.rules = this.currentPreset.rules || [];
+        if (!this.rulesContainer)
+            return;
+        const cards = Array.from(this.rulesContainer.querySelectorAll('.rule-card'));
+        cards.forEach((card) => {
+            const ruleId = (card.dataset && card.dataset.ruleId) || '';
+            if (!ruleId)
+                return;
+            const rule = (this.currentPreset.rules || []).find((r) => r && r.id === ruleId);
+            if (!rule)
+                return;
+            const header = card.querySelector('.rule-card-header');
+            if (!header)
+                return;
+            const chk = header.querySelector('input[type=checkbox]');
+            if (chk)
+                rule.enabled = !!chk.checked;
+            const title = header.querySelector('input[type=text]');
+            if (title)
+                rule.name = String(title.value || '').trim();
+            const body = card.querySelector('.rule-card-body');
+            if (!body)
+                return;
+            const selects = Array.from(body.querySelectorAll('select'));
+            // selects[0] = role (type is now in header)
+            // Get type from header
+            const headerSelects = Array.from(header.querySelectorAll('select'));
+            const typeSelect = headerSelects[0];
+            if (typeSelect) {
+                const typeVal = typeSelect.value;
+                if (typeVal)
+                    rule.type = typeVal;
+            }
+            if (rule.type === 'relative') {
+                // selects[0] = role, selects[1] = target, selects[2] = position
+                rule.content = rule.content || {};
+                rule.content.role = (selects[0] && selects[0].value) || (rule.content && rule.content.role) || 'system';
+                rule.target = (selects[1] && selects[1].value) || rule.target || 'system';
+                rule.position = (selects[2] && selects[2].value) || rule.position || 'before';
+            }
+            else if (rule.type === 'embed') {
+                // embed 类型不显示 role select, selects[0] = target, selects[1] = position
+                rule.target = (selects[0] && selects[0].value) || rule.target || 'system';
+                rule.position = (selects[1] && selects[1].value) || rule.position || 'before';
+                // embed 类型保留原有 role 值
+                rule.content = rule.content || {};
+                if (!rule.content.role) {
+                    rule.content.role = 'system';
+                }
+            }
+            else if (rule.type === 'depth') {
+                // selects[0] = role
+                const depthInput = body.querySelector('input[type=number]');
+                if (depthInput) {
+                    const d = parseInt(depthInput.value || '1', 10);
+                    rule.depth = isNaN(d) ? rule.depth || 1 : Math.max(1, d);
+                }
+                rule.content = rule.content || {};
+                rule.content.role = (selects[0] && selects[0].value) || (rule.content && rule.content.role) || 'system';
+            }
+            const source = body.querySelector('textarea.rule-content-source');
+            if (source) {
+                rule.contentRaw = source.value;
+            }
+        });
+    }
+    setStatus(s, cls, timeout = 0) {
+        if (!this.statusEl)
+            return;
+        this.statusEl.textContent = s;
+        if (s) {
+            try {
+                this.statusEl.style.display = 'block';
+            }
+            catch (e) { }
+            this.statusEl.className = cls ? `status ${cls}` : 'status';
+            if (timeout > 0) {
+                setTimeout(() => {
+                    if (this.statusEl.textContent === s) {
+                        this.setStatus('', '');
+                    }
+                }, timeout);
+            }
+        }
+        else {
+            try {
+                this.statusEl.style.display = 'none';
+            }
+            catch (e) { }
+            this.statusEl.className = 'status';
+        }
+    }
+    async _expandRawContent(raw, memo, sourcePath) {
+        const txt = String(raw !== null && raw !== void 0 ? raw : '');
+        if (txt.indexOf('[[') < 0)
+            return txt;
+        const refs = extractWikiRefs(txt);
+        if (refs.length === 0)
+            return txt;
+        let out = '';
+        let last = 0;
+        for (const ref of refs) {
+            out += String(txt || '').slice(last, ref.start);
+            let replacement = null;
+            try {
+                replacement = await readWikiRefContent(this.app, ref.inner, sourcePath, memo, { includeHeadingLine: true });
+            }
+            catch (e) {
+                replacement = null;
+            }
+            if (replacement == null)
+                out += ref.full;
+            else
+                out += replacement;
+            last = ref.end;
+        }
+        out += String(txt || '').slice(last);
+        return out;
+    }
+    async loadIntoEditor(preset) {
+        var _a, _b, _c;
+        this.currentPreset = this.deepClone(preset);
+        const localSource = (() => {
+            try {
+                if (!this.currentPreset || !this.currentPreset.name)
+                    return {};
+                if (typeof this.plugin.getPresetSourceMap !== 'function')
+                    return {};
+                return this.plugin.getPresetSourceMap(this.currentPreset.name) || {};
+            }
+            catch (e) {
+                return {};
+            }
+        })();
+        const rules = this.currentPreset && Array.isArray(this.currentPreset.rules) ? this.currentPreset.rules : [];
+        const serverIds = new Set(rules.map((r) => String((r && r.id) || '')));
+        const nextSource = Object.assign({}, localSource || {});
+        const conflictRuleIds = [];
+        const sourcePath = (() => {
+            var _a, _b, _c;
+            try {
+                const f = (_c = (_b = (_a = this.app) === null || _a === void 0 ? void 0 : _a.workspace) === null || _b === void 0 ? void 0 : _b.getActiveFile) === null || _c === void 0 ? void 0 : _c.call(_b);
+                return f && f.path ? String(f.path) : '';
+            }
+            catch (e) {
+                return '';
+            }
+        })();
+        const memo = new Map();
+        for (const r of rules) {
+            if (!r)
+                continue;
+            if (!r.content || typeof r.content !== 'object')
+                r.content = { role: 'system', content: '' };
+            const rid = String(r.id || '');
+            const localRaw = rid && Object.prototype.hasOwnProperty.call(localSource, rid) ? String((_a = localSource[rid]) !== null && _a !== void 0 ? _a : '') : '';
+            const localHasRefs = localRaw !== '' && extractWikiRefs(localRaw).length > 0;
+            const serverContent = String((_b = (r.content && r.content.content)) !== null && _b !== void 0 ? _b : '');
+            if (localHasRefs) {
+                const expandedLocal = await this._expandRawContent(localRaw, memo, sourcePath);
+                if (expandedLocal !== serverContent)
+                    conflictRuleIds.push(rid);
+                nextSource[rid] = localRaw;
+            }
+            else {
+                nextSource[rid] = serverContent;
+            }
+            r.contentRaw = String((_c = nextSource[rid]) !== null && _c !== void 0 ? _c : serverContent);
+            delete r.content.raw;
+        }
+        const missingIds = Object.keys(localSource || {}).filter((rid) => rid && !serverIds.has(String(rid)));
+        const missingWithRefs = [];
+        const missingNoRefs = [];
+        missingIds.forEach((rid) => {
+            var _a;
+            const raw = String((_a = localSource[rid]) !== null && _a !== void 0 ? _a : '');
+            if (raw !== '' && extractWikiRefs(raw).length > 0)
+                missingWithRefs.push(rid);
+            else
+                missingNoRefs.push(rid);
+        });
+        missingNoRefs.forEach((rid) => {
+            delete nextSource[rid];
+        });
+        if (missingWithRefs.length > 0) {
+            const ok = window.confirm(`检测到本地源码包含服务器缺失的规则 ${missingWithRefs.length} 条，是否添加到当前预设（待保存）？`);
+            if (ok) {
+                missingWithRefs.forEach((rid) => {
+                    var _a;
+                    const src = String((_a = localSource[rid]) !== null && _a !== void 0 ? _a : '');
+                    const newRule = {
+                        id: String(rid),
+                        name: String(rid),
+                        enabled: true,
+                        type: 'relative',
+                        position: 'before',
+                        target: 'system',
+                        content: { role: 'system', content: '' },
+                        contentRaw: src,
+                        collapsed: true,
+                    };
+                    rules.push(newRule);
+                });
+                const localOrder = Object.keys(localSource || {});
+                if (localOrder.length > 0) {
+                    const byId = {};
+                    rules.forEach((r) => {
+                        const id = String((r && r.id) || '');
+                        if (!id)
+                            return;
+                        byId[id] = r;
+                    });
+                    const merged = [];
+                    const used = new Set();
+                    localOrder.forEach((rid) => {
+                        const r = byId[String(rid)];
+                        if (!r)
+                            return;
+                        merged.push(r);
+                        used.add(String(rid));
+                    });
+                    rules.forEach((r) => {
+                        const id = String((r && r.id) || '');
+                        if (!id || used.has(id))
+                            return;
+                        merged.push(r);
+                    });
+                    rules.length = 0;
+                    rules.push(...merged);
+                }
+            }
+        }
+        if (typeof this.plugin.setPresetSourceMap === 'function' && this.currentPreset && this.currentPreset.name) {
+            this.plugin.setPresetSourceMap(this.currentPreset.name, nextSource);
+        }
+        if (conflictRuleIds.length > 0) {
+            const msg = `检测到本地引用与服务器内容冲突: ${conflictRuleIds.slice(0, 5).join(', ')}，已保留本地源码，请在源码框中处理后保存`;
+            this.setStatus(msg, 'warning', 8000);
+        }
+        this.lastSavedPreset = this.deepClone(this.currentPreset);
+        if (this.nameInput)
+            this.nameInput.value = this.currentPreset.name || '';
+        if (this.descInput)
+            this.descInput.value = this.currentPreset.description || '';
+        this.renderRules();
+        try {
+            if (typeof this.plugin.resetReferencedChangeState === 'function') {
+                this.plugin.resetReferencedChangeState();
+            }
+        }
+        catch (e) { }
+    }
+    _applyViewFromPreset(preset) {
+        var _a;
+        try {
+            if (!this.currentPreset || !this.rulesContainer)
+                return;
+            if (!preset || !Array.isArray(preset.rules))
+                return;
+            const byId = {};
+            for (const r of preset.rules) {
+                const rid = String((r && r.id) || '');
+                if (!rid)
+                    continue;
+                const txt = String((_a = (r && r.content && r.content.content)) !== null && _a !== void 0 ? _a : '');
+                byId[rid] = txt;
+            }
+            for (const r of this.currentPreset.rules || []) {
+                const rid = String((r && r.id) || '');
+                if (!rid)
+                    continue;
+                if (!r.content || typeof r.content !== 'object')
+                    r.content = { role: 'system', content: '' };
+                if (Object.prototype.hasOwnProperty.call(byId, rid)) {
+                    r.content.content = byId[rid];
+                }
+            }
+            const cards = Array.from(this.rulesContainer.querySelectorAll('.rule-card'));
+            cards.forEach((card) => {
+                const rid = String((card && card.dataset && card.dataset.ruleId) || '');
+                if (!rid)
+                    return;
+                const view = card.querySelector('textarea.rule-content-view');
+                if (!view)
+                    return;
+                if (Object.prototype.hasOwnProperty.call(byId, rid)) {
+                    view.value = byId[rid];
+                }
+            });
+        }
+        catch (e) { }
+    }
+    _diffPresetContents(a, b) {
+        var _a, _b;
+        try {
+            const diffs = [];
+            const ar = Array.isArray(a && a.rules) ? a.rules : [];
+            const br = Array.isArray(b && b.rules) ? b.rules : [];
+            const amap = {};
+            const bmap = {};
+            ar.forEach((r) => {
+                var _a;
+                const id = String((r && r.id) || '');
+                if (!id)
+                    return;
+                amap[id] = String((_a = (r && r.content && r.content.content)) !== null && _a !== void 0 ? _a : '');
+            });
+            br.forEach((r) => {
+                var _a;
+                const id = String((r && r.id) || '');
+                if (!id)
+                    return;
+                bmap[id] = String((_a = (r && r.content && r.content.content)) !== null && _a !== void 0 ? _a : '');
+            });
+            const ids = new Set([...Object.keys(amap), ...Object.keys(bmap)]);
+            for (const id of ids) {
+                if (!Object.prototype.hasOwnProperty.call(amap, id)) {
+                    diffs.push(`缺少规则:${id}`);
+                    continue;
+                }
+                if (!Object.prototype.hasOwnProperty.call(bmap, id)) {
+                    diffs.push(`新增规则:${id}`);
+                    continue;
+                }
+                if (amap[id] !== bmap[id]) {
+                    diffs.push(`内容不同:${id}`);
+                }
+            }
+            if (String((_a = (a && a.description)) !== null && _a !== void 0 ? _a : '') !== String((_b = (b && b.description)) !== null && _b !== void 0 ? _b : ''))
+                diffs.push('描述不同');
+            return diffs;
+        }
+        catch (e) {
+            return [];
+        }
+    }
+    _normalizePresetForCompare(preset) {
+        try {
+            const cloned = this.deepClone(preset);
+            if (!cloned || !Array.isArray(cloned.rules))
+                return cloned;
+            for (const r of cloned.rules) {
+                if (!r)
+                    continue;
+                delete r.collapsed;
+                delete r.height;
+                if (r.content && typeof r.content === 'object') {
+                    delete r.content.raw;
+                }
+            }
+            return cloned;
+        }
+        catch (e) {
+            return preset;
+        }
+    }
+    async _buildPresetForSave(preset) {
+        var _a, _b;
+        const cloned = this.deepClone(preset);
+        if (!cloned || !Array.isArray(cloned.rules))
+            return cloned;
+        const sourcePath = (() => {
+            var _a, _b, _c;
+            try {
+                const f = (_c = (_b = (_a = this.app) === null || _a === void 0 ? void 0 : _a.workspace) === null || _b === void 0 ? void 0 : _b.getActiveFile) === null || _c === void 0 ? void 0 : _c.call(_b);
+                return f && f.path ? String(f.path) : '';
+            }
+            catch (e) {
+                return '';
+            }
+        })();
+        const memo = new Map();
+        const failed = [];
+        for (const r of cloned.rules) {
+            if (!r)
+                continue;
+            delete r.collapsed;
+            delete r.height;
+            if (!r.content || typeof r.content !== 'object')
+                continue;
+            const raw = String((_b = (_a = r.contentRaw) !== null && _a !== void 0 ? _a : r.content.content) !== null && _b !== void 0 ? _b : '');
+            r.contentRaw = raw;
+            delete r.content.raw;
+            if (raw.indexOf('[[') < 0) {
+                r.content.content = raw;
+                // Do not send local-only raw to server.
+                delete r.contentRaw;
+                continue;
+            }
+            const refs = extractWikiRefs(raw);
+            if (refs.length === 0) {
+                r.content.content = raw;
+                delete r.contentRaw;
+                continue;
+            }
+            let out = '';
+            let last = 0;
+            for (const ref of refs) {
+                out += String(raw || '').slice(last, ref.start);
+                let replacement = null;
+                try {
+                    replacement = await readWikiRefContent(this.app, ref.inner, sourcePath, memo, { includeHeadingLine: true });
+                }
+                catch (e) {
+                    replacement = null;
+                }
+                if (replacement == null) {
+                    failed.push(ref.full);
+                    out += ref.full;
+                }
+                else {
+                    out += replacement;
+                }
+                last = ref.end;
+            }
+            out += String(raw || '').slice(last);
+            r.content.content = out;
+            // Do not send local-only raw to server.
+            delete r.contentRaw;
+        }
+        this._lastExpandFailures = failed;
+        return cloned;
+    }
+}
+
+const VIEW_TYPE = 'vcptavern-preset-view';
+class VCPTavernEditorPlugin extends obsidian.Plugin {
+    constructor() {
+        super(...arguments);
+        this._data = null;
+        this._saveDataTimeout = null;
+        this._refChangedPaths = new Set();
+        this._refChangeTimer = null;
+        this._lastActiveMarkdownPath = null;
+    }
+    async onload() {
+        await this.loadSettings();
+        this.addSettingTab(new VCPTavernSettingTab(this.app, this));
+        this.registerView(VIEW_TYPE, (leaf) => new PresetPanelView(this.app, leaf, this));
+        this.addCommand({
+            id: 'vcptavern:open-editor',
+            name: 'vcptavern:open-editor',
+            callback: async () => {
+                await this.openView();
+            },
+        });
+        this.addCommand({
+            id: 'vcptavern:refresh-presets',
+            name: 'vcptavern:refresh-presets',
+            callback: async () => {
+                const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
+                if (leaves.length === 0) {
+                    await this.openView();
+                }
+                const viewLeaf = this.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
+                // @ts-ignore
+                const view = viewLeaf.view;
+                if (view && typeof view.refreshPresets === 'function') {
+                    view.refreshPresets();
+                }
+                else {
+                    new obsidian.Notice('VCPTavern 编辑器未就绪');
+                }
+            },
+        });
+        this.addCommand({
+            id: 'vcptavern:new-preset',
+            name: 'vcptavern:new-preset',
+            callback: () => {
+                new PresetNameModal(this.app, async (name) => {
+                    const auth = this._buildAuth();
+                    try {
+                        await savePreset(this.settings.baseUrl, name, { name, description: '', rules: [] }, auth);
+                        // refresh view
+                        const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
+                        if (leaves.length > 0) {
+                            // @ts-ignore
+                            const view = leaves[0].view;
+                            if (view && typeof view.setStatus === 'function') {
+                                view.setStatus(`预设 ${name} 已创建`, 'success', 3000);
+                            }
+                            if (view && typeof view.refreshPresets === 'function')
+                                view.refreshPresets();
+                        }
+                        else {
+                            new obsidian.Notice(`预设 ${name} 已创建`);
+                        }
+                    }
+                    catch (e) {
+                        console.error(e);
+                        const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
+                        if (leaves.length > 0) {
+                            // @ts-ignore
+                            const view = leaves[0].view;
+                            if (view && typeof view.setStatus === 'function') {
+                                view.setStatus('创建预设失败，请查看控制台', 'error', 5000);
+                            }
+                        }
+                        else {
+                            new obsidian.Notice('创建预设失败，请查看控制台');
+                        }
+                    }
+                }).open();
+            },
+        });
+        this.addCommand({
+            id: 'vcptavern:save-current-preset',
+            name: 'vcptavern:save-current-preset',
+            callback: async () => {
+                const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
+                if (leaves.length === 0) {
+                    new obsidian.Notice('未打开 VCPTavern 编辑器');
+                    return;
+                }
+                // @ts-ignore
+                const view = leaves[0].view;
+                if (view && typeof view.saveCurrentPreset === 'function') {
+                    try {
+                        await view.saveCurrentPreset(true);
+                    }
+                    catch (e) {
+                        console.error(e);
+                    }
+                }
+                else {
+                    new obsidian.Notice('编辑器未就绪');
+                }
+            },
+        });
+        this.addCommand({
+            id: 'vcptavern:toggle-autosave',
+            name: 'vcptavern:toggle-autosave',
+            callback: async () => {
+                this.settings.autosaveOnChange = !this.settings.autosaveOnChange;
+                await this.saveSettings();
+                const msg = `编辑时自动保存已${this.settings.autosaveOnChange ? '启用' : '禁用'}`;
+                const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
+                if (leaves.length > 0) {
+                    // @ts-ignore
+                    const view = leaves[0].view;
+                    if (view && typeof view.setStatus === 'function') {
+                        view.setStatus(msg, 'info', 3000);
+                    }
+                }
+                else {
+                    new obsidian.Notice(msg);
+                }
+            },
+        });
+        const registerEvent = this.registerEvent ? this.registerEvent.bind(this) : null;
+        const vaultRef = this.app.vault.on('modify', (file) => {
+            try {
+                const p = String(file && file.path ? file.path : '');
+                if (!p)
+                    return;
+                const view = this._getCurrentView();
+                if (!view || typeof view.hasReferencedFilePath !== 'function')
+                    return;
+                if (!view.hasReferencedFilePath(p))
+                    return;
+                this._refChangedPaths.add(p);
+                this._scheduleRefChangeSave();
+            }
+            catch (e) { }
+        });
+        if (registerEvent)
+            registerEvent(vaultRef);
+        const leafRef = this.app.workspace.on('active-leaf-change', (leaf) => {
+            let nextPath = null;
+            try {
+                const f = leaf && leaf.view && leaf.view.file ? leaf.view.file : null;
+                if (f && f.path)
+                    nextPath = String(f.path);
+            }
+            catch (e) { }
+            const prev = this._lastActiveMarkdownPath;
+            this._lastActiveMarkdownPath = nextPath;
+            if (!prev)
+                return;
+            if (prev === nextPath)
+                return;
+            if (!this._refChangedPaths.has(prev))
+                return;
+            const view = this._getCurrentView();
+            if (!view || typeof view.hasReferencedFilePath !== 'function')
+                return;
+            if (!view.hasReferencedFilePath(prev)) {
+                this._refChangedPaths.delete(prev);
+                return;
+            }
+            this._triggerRefChangeSave();
+        });
+        if (registerEvent)
+            registerEvent(leafRef);
+    }
+    onunload() {
+        this.app.workspace.detachLeavesOfType(VIEW_TYPE);
+    }
+    async loadSettings() {
+        var _a, _b, _c, _d;
+        const raw = (await this.loadData()) || {};
+        const settingsFromDisk = raw.settings || raw || {};
+        const migratedPresetStore = {};
+        try {
+            const fromPreset = raw.presetRawStore || {};
+            for (const k of Object.keys(fromPreset || {})) {
+                const v = fromPreset[k];
+                if (!v || typeof v !== 'object')
+                    continue;
+                if (Array.isArray(v.rules)) {
+                    const m = {};
+                    for (const r of v.rules) {
+                        const id = String(r && r.id ? r.id : '');
+                        if (!id)
+                            continue;
+                        const txt = String((_c = (_b = (_a = r.contentRaw) !== null && _a !== void 0 ? _a : (r.content && r.content.raw)) !== null && _b !== void 0 ? _b : (r.content && r.content.content)) !== null && _c !== void 0 ? _c : '');
+                        m[id] = txt;
+                    }
+                    migratedPresetStore[k] = m;
+                    continue;
+                }
+                const keys = Object.keys(v);
+                const looksLikeMap = keys.every((kk) => typeof v[kk] === 'string');
+                if (looksLikeMap) {
+                    migratedPresetStore[k] = Object.assign({}, v);
+                }
+            }
+        }
+        catch (e) { }
+        try {
+            const fromRule = raw.ruleRawStore || {};
+            for (const k of Object.keys(fromRule || {})) {
+                const v = fromRule[k];
+                if (!v || typeof v !== 'object')
+                    continue;
+                if (!migratedPresetStore[k])
+                    migratedPresetStore[k] = {};
+                for (const rid of Object.keys(v)) {
+                    migratedPresetStore[k][String(rid)] = String((_d = v[rid]) !== null && _d !== void 0 ? _d : '');
+                }
+            }
+        }
+        catch (e) { }
+        this._data = {
+            settings: Object.assign({}, DEFAULT_SETTINGS, settingsFromDisk),
+            presetRawStore: migratedPresetStore,
+        };
+        this.settings = this._data.settings;
+    }
+    getPresetSourceKeys() {
+        var _a;
+        return Object.keys(((_a = this._data) === null || _a === void 0 ? void 0 : _a.presetRawStore) || {});
+    }
+    async saveSettings() {
+        if (!this._data)
+            this._data = { settings: this.settings, presetRawStore: {} };
+        this._data.settings = this.settings;
+        await this.saveData(this._data);
+    }
+    _schedulePersist() {
+        try {
+            if (this._saveDataTimeout !== null)
+                clearTimeout(this._saveDataTimeout);
+            this._saveDataTimeout = window.setTimeout(() => {
+                this._saveDataTimeout = null;
+                if (!this._data)
+                    return;
+                this.saveData(this._data).catch((e) => console.error('persist data error', e));
+            }, 600);
+        }
+        catch (e) { }
+    }
+    _presetKey(presetName) {
+        const baseUrl = String((this.settings && this.settings.baseUrl) || '');
+        return baseUrl + '::' + String(presetName || '');
+    }
+    getPresetSourceMap(presetName) {
+        try {
+            if (!this._data || !this._data.presetRawStore)
+                return {};
+            const key = this._presetKey(presetName);
+            const v = this._data.presetRawStore[key];
+            if (!v || typeof v !== 'object')
+                return {};
+            return v;
+        }
+        catch (e) {
+            return {};
+        }
+    }
+    setPresetSourceMap(presetName, sourceByRuleId) {
+        try {
+            if (!this._data)
+                this._data = { settings: this.settings, presetRawStore: {} };
+            if (!this._data.presetRawStore)
+                this._data.presetRawStore = {};
+            const key = this._presetKey(presetName);
+            this._data.presetRawStore[key] = Object.assign({}, sourceByRuleId || {});
+            this._schedulePersist();
+        }
+        catch (e) { }
+    }
+    deletePresetSource(presetName) {
+        try {
+            if (!this._data)
+                return;
+            const key = this._presetKey(presetName);
+            if (this._data.presetRawStore && this._data.presetRawStore[key]) {
+                delete this._data.presetRawStore[key];
+                this._schedulePersist();
+            }
+        }
+        catch (e) { }
+    }
+    async openView() {
+        await this.app.workspace.getRightLeaf(false).setViewState({ type: VIEW_TYPE, active: true });
+        const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
+        if (leaves.length > 0) {
+            this.app.workspace.revealLeaf(leaves[0]);
+        }
+    }
+    _buildAuth() {
+        if (this.settings.authMode === 'bearer') {
+            return { type: 'bearer', token: this.settings.bearerToken || '' };
+        }
+        return { type: 'basic', username: this.settings.basicUsername || '', password: this.settings.basicPassword || '' };
+    }
+    resetReferencedChangeState() {
+        try {
+            this._refChangedPaths.clear();
+            if (this._refChangeTimer !== null) {
+                clearTimeout(this._refChangeTimer);
+                this._refChangeTimer = null;
+            }
+        }
+        catch (e) { }
+    }
+    _getCurrentView() {
+        try {
+            const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
+            if (!leaves || leaves.length === 0)
+                return null;
+            const view = leaves[0].view;
+            return view || null;
+        }
+        catch (e) {
+            return null;
+        }
+    }
+    _scheduleRefChangeSave() {
+        var _a;
+        try {
+            if (this._refChangeTimer !== null) {
+                clearTimeout(this._refChangeTimer);
+                this._refChangeTimer = null;
+            }
+            const delayS = Number((_a = this.settings.refChangeAutosaveIntervalS) !== null && _a !== void 0 ? _a : 0);
+            if (!Number.isFinite(delayS) || delayS <= 0)
+                return;
+            this._refChangeTimer = window.setTimeout(() => {
+                this._refChangeTimer = null;
+                this._triggerRefChangeSave();
+            }, Math.max(0, Math.floor(delayS * 1000)));
+        }
+        catch (e) { }
+    }
+    async _triggerRefChangeSave() {
+        if (!this.settings.autosaveOnChange)
+            return;
+        if (this._refChangedPaths.size === 0)
+            return;
+        const view = this._getCurrentView();
+        if (!view || typeof view.autoSaveOnReferencedChange !== 'function')
+            return;
+        try {
+            const ok = await view.autoSaveOnReferencedChange();
+            if (ok) {
+                this._refChangedPaths.clear();
+            }
+        }
+        catch (e) { }
+    }
+}
+class PresetNameModal extends obsidian.Modal {
+    constructor(app, onSubmit) {
+        super(app);
+        this.onSubmit = onSubmit;
+    }
+    onOpen() {
+        const { contentEl } = this;
+        contentEl.createEl('h3', { text: '新建预设' });
+        const input = contentEl.createEl('input');
+        input.type = 'text';
+        input.placeholder = '预设名称（仅允许字母、数字、_ 和 -）';
+        input.style.width = '100%';
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                submit();
+            }
+        });
+        const submitBtn = contentEl.createEl('button', { text: '创建' });
+        submitBtn.addEventListener('click', submit);
+        const self = this;
+        async function submit() {
+            const name = input.value.trim();
+            const leaves = self.app.workspace.getLeavesOfType(VIEW_TYPE);
+            // @ts-ignore
+            const view = leaves.length > 0 ? leaves[0].view : null;
+            if (!name) {
+                if (view && typeof view.setStatus === 'function') {
+                    view.setStatus('名称不能为空', 'error', 3000);
+                }
+                else {
+                    new obsidian.Notice('名称不能为空');
+                }
+                return;
+            }
+            if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
+                if (view && typeof view.setStatus === 'function') {
+                    view.setStatus('名称只能包含英文字母、数字、下划线和连字符', 'error', 3000);
+                }
+                else {
+                    new obsidian.Notice('名称只能包含英文字母、数字、下划线和连字符');
+                }
+                return;
+            }
+            try {
+                await self.onSubmit(name);
+                self.close();
+            }
+            catch (e) {
+                console.error(e);
+                if (view && typeof view.setStatus === 'function') {
+                    view.setStatus('创建预设时发生错误', 'error', 5000);
+                }
+                else {
+                    new obsidian.Notice('创建预设时发生错误');
+                }
+            }
+        }
+    }
+    onClose() {
+        this.contentEl.empty();
+    }
+}
+
+module.exports = VCPTavernEditorPlugin;
+//# sourceMappingURL=main.js.map

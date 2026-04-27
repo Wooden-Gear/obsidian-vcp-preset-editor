@@ -1,0 +1,17 @@
+{
+  "name": "vcptavern-editor",
+  "version": "0.1.0",
+  "description": "Obsidian plugin for editing VCPTavern presets",
+  "main": "main.js",
+  "scripts": {
+    "build": "rollup -c",
+    "dev": "rollup -c -w"
+  },
+  "devDependencies": {
+    "rollup": "^3.0.0",
+    "rollup-plugin-typescript2": "^0.34.0",
+    "typescript": "^4.9.0",
+    "@rollup/plugin-node-resolve": "^15.0.0",
+    "@rollup/plugin-commonjs": "^24.0.0"
+  }
+}

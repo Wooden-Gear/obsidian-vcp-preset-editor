@@ -1,0 +1,10 @@
+{
+  "id": "vcp-preset-editor",
+  "name": "VCP Preset Editor",
+  "version": "0.1.0",
+  "minAppVersion": "0.15.0",
+  "description": "在 Obsidian 中管理 VCPToolBox 的 VCPTavern 预设（通过 /admin_api/vcptavern）",
+  "author": "YourName",
+  "main": "main.js",
+  "css": "styles.css"
+}

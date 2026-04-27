@@ -1,0 +1,262 @@
+/* styles.css - minimal styles for VCPTavern Preset Editor */
+
+/* 1. 全局紧凑化: 减少根容器间距 */
+.vcptavern-root {
+  display: flex;
+  flex-direction: column; /* 强制垂直布局以适应窄侧边栏 */
+  height: 100%;
+  gap: 4px; /* 减少间距 */
+  padding: 4px; /* 减少内边距 */
+  box-sizing: border-box;
+}
+
+/* 移除左侧栏，因为 PresetPanelView.ts 已经将布局改为垂直，不再使用左右分栏 */
+/* .vcptavern-left { ... } */
+
+/* 顶部控制栏优化 */
+.vcptavern-top {
+  display: flex;
+  align-items: center;
+  gap: 4px; /* 紧凑排列 */
+  width: 100%;
+}
+
+/* 让 presetSelect 占据剩余空间 */
+.vcptavern-top select {
+  flex: 1;
+  min-width: 0; /* 允许收缩 */
+}
+
+/* 按钮紧凑化 */
+.vcptavern-top button {
+  padding: 4px 8px;
+  line-height: 1;
+}
+
+/* 右侧容器（现在是主内容区） */
+.vcptavern-right {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  padding: 4px; /* 减少内边距 */
+  overflow: auto;
+  background: var(--background-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px; /* 减少内部间距 */
+}
+
+/* 顶部控制栏优化 (状态栏和自动保存已合并到 .vcptavern-top) */
+.vcptavern-top .status {
+  margin-left: auto; /* 将状态栏推到最右边 */
+  padding: 0 4px;
+  font-size: 0.8em;
+  flex-shrink: 0;
+}
+
+.vcptavern-top .autosave {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8em;
+  flex-shrink: 0;
+}
+
+/* 编辑器内容区域 */
+.content-container {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+/* 规则卡片优化 */
+.rules-container {
+  display: flex;
+  flex-direction: column;
+  gap: 4px; /* 减少卡片间距 */
+}
+
+.rule-card {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  padding: 4px; /* 减少卡片内边距 */
+  margin-bottom: 4px; /* 确保间距一致 */
+}
+
+.rule-card-header {
+  display: flex;
+  align-items: center;
+  gap: 4px; /* 紧凑排列 */
+  margin-bottom: 4px;
+}
+
+.rule-card-header input[type="text"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.rule-card-header button:not(.delete-btn),
+.rule-card .collapse-btn {
+  padding: 2px 6px; /* 更小的按钮 */
+  line-height: 1;
+  width: 28px; /* 统一宽度 */
+  text-align: center;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 1em;
+}
+
+/* 删除按钮单独设置自适应宽度 */
+.rule-card-header button.delete-btn {
+  padding: 2px 6px; /* 更小的按钮 */
+  line-height: 1;
+  text-align: center;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 1em;
+  /* 不设置width，让按钮根据内容自适应 */
+}
+
+.rule-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px; /* 减少 body 内部行间距 */
+}
+
+/* 表单行优化：紧凑显示 */
+.form-row {
+  display: flex;
+  align-items: center;
+  gap: 4px; /* 减少元素之间的间距 */
+}
+
+/* 移除标签样式，因为大部分标签已被移除 */
+.form-row label {
+  display: none;
+}
+
+/* 预设名称/描述行 (name-desc-row) */
+.name-desc-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 规则卡片内的多字段组 */
+.form-row-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.form-row-group select,
+.form-row-group input[type="number"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.form-row input[type="text"],
+.form-row input[type="number"],
+.form-row select,
+.form-row textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 4px;
+}
+
+.form-row textarea {
+  resize: vertical;
+}
+
+/* 区分源码框和阅览框 */
+.rule-content-source {
+  background-color: var(--background-primary);
+  border: 1px solid var(--interactive-accent) !important;
+}
+
+.rule-content-view {
+  background-color: var(--background-secondary) !important;
+  color: var(--text-muted);
+  cursor: default;
+}
+
+/* 确保预设名称和描述输入框也使用 form-row 布局 */
+.editor .form-row {
+  margin-bottom: 4px;
+}
+
+.rules-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4px;
+  margin-bottom: 4px;
+}
+
+.rules-header h4 {
+  margin: 0;
+  font-size: 1em;
+}
+
+.rules-header button {
+  padding: 4px 8px;
+  line-height: 1;
+}
+
+/* 确保 JSON 预览区域正确填充空间 */
+.vcptavern-right pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--mono-font-family);
+  font-size: 12px;
+  margin: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+/* 规则卡片收起/展开功能 */
+
+/* 隐藏 body 在收起状态下 */
+.rule-card.collapsed .rule-card-body {
+  display: none;
+}
+/* Status row: 可条件显示的状态行（位于按钮行与名称/描述行之间） */
+.vcptavern-status-row { width: 100%; }
+.vcptavern-status-row .status { display: none; padding: 4px 6px; font-size: 0.9em; }
+.vcptavern-status-row .status.error { color: var(--danger); }
+.vcptavern-status-row .status.success { color: var(--interactive); }
+.vcptavern-status-row .status.warning { color: var(--warning); }
+
+/* Wiki link suggestions */
+.vcp-wiki-suggest-item {
+  display: flex !important;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px !important;
+  max-width: 400px;
+}
+
+.vcp-wiki-suggest-content {
+  font-family: var(--font-text);
+  font-size: 0.95em;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.4;
+  color: var(--text-normal);
+}
+
+.vcp-wiki-suggest-meta {
+  font-size: 0.8em;
+  color: var(--text-muted);
+  text-align: right;
+  border-top: 1px solid var(--background-modifier-border);
+  padding-top: 2px;
+  margin-top: 2px;
+}
