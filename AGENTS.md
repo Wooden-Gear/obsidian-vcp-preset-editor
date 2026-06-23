@@ -118,12 +118,30 @@ The plugin uses a typical Obsidian plugin architecture with a single entrypoint 
 
 The editor view in `src/views/PresetPanelView.ts` owns most of the UI and workflow logic. It talks to the VCPTavern API helper layer, maintains a local editor model, synchronizes source text with rendered preview, validates presets before save, and manages autosave behavior. Each rule supports **content segments** — sub-blocks of injection content with individual enable/disable toggles, stored as `rule.contentSegments[]` with backward compatibility for legacy `contentRaw` string format. Supporting modules provide API access, wiki-link parsing/expansion, and textarea suggestions for Obsidian-style references.
 
+### ⚠️ Important: Dual Data Storage (Server vs. Local)
+
+**This plugin cannot modify the server-side schema.** The VCPTavern backend is owned by VCPToolBox and is shared across multiple consumers. Therefore:
+
+- **Server data**: Only fields that the server already understands should be sent to the server via `savePreset()`. The `_buildPresetForSave()` method in `PresetPanelView.ts` is responsible for stripping local-only fields before the save payload is constructed. Currently stripped fields include: `collapsed`, `height`, `_activeSegIdx`, `contentSegments`, and `contentRaw` (after wiki-link expansion).
+
+- **Local data (`data.json`)**: Any plugin-specific fields that do not exist on the server must be persisted via Obsidian's built-in `loadData()` / `saveData()` mechanism, which writes to the plugin's local `data.json` file. The plugin's `_data` object in `main.ts` already hosts:
+  - `settings` — plugin configuration persisted via `saveSettings()`
+  - `presetRawStore` — local source-snippet cache for wiki-link expansion, keyed by `baseUrl::presetName`
+  - `presetSegmentsStore` — rule-level content-segment enable/disable state, keyed by `baseUrl::presetName`
+
+**Rule of thumb**: When adding a new feature that introduces new fields to a preset or rule, **never** add these fields directly to the server-side preset object. Instead:
+
+1. Add the new fields as local-only properties on the editor's in-memory model.
+2. Store/retrieve them through `loadData()` / `saveData()` in `main.ts`, using a new key in the `_data` object (e.g., `_data.myNewStore`).
+3. In `_buildPresetForSave()`, ensure any local-only fields are **deleted** from the cloned preset before it is serialized to the server payload.
+
 ## Contributing
 
 - Keep Obsidian API usage compatible with the declared minimum app version
 - Prefer updating the existing view and helper modules instead of introducing parallel editor flows
 - Run `npm run build` after changes to confirm the bundle still compiles
 - Update `README.md` and this file when the plugin workflow, settings, or architecture changes
+- **New fields must be local-only**: When adding feature-related fields to a preset or rule, they must be stored locally via `loadData()` / `saveData()` in `main.ts`, not sent to the server. Always update `_buildPresetForSave()` in `PresetPanelView.ts` to strip any local-only fields before the preset payload goes to the server. See the "Dual Data Storage" section in Architecture for details.
 
 ## License
 
