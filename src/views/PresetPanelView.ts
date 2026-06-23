@@ -1350,14 +1350,68 @@ export default class PresetPanelView extends ItemView {
         });
         tab.dataset.segmentIndex = String(segIdx);
 
-        // 标签名（点击切换）
+        // 标签名（显示自定义名称，双击编辑）
         const tabLabel: any = tab.createEl("span", {
           cls: "segment-tab-label",
-          text: `内容段${segIdx + 1}`,
+          text: seg.name ? seg.name : `内容段${segIdx + 1}`,
         });
+        tabLabel.title = "双击编辑标签名称";
+        // 区分单击（切换标签）和双击（编辑名称）
+        let clickTimer: number | null = null;
         tabLabel.addEventListener("click", () => {
-          rule._activeSegIdx = segIdx;
-          this.renderRules(rule.id);
+          if (clickTimer !== null) {
+            clearTimeout(clickTimer);
+            clickTimer = null;
+          }
+          clickTimer = window.setTimeout(() => {
+            clickTimer = null;
+            rule._activeSegIdx = segIdx;
+            this.renderRules(rule.id);
+          }, 200);
+        });
+        tabLabel.addEventListener("dblclick", (e: Event) => {
+          e.stopPropagation();
+          if (clickTimer !== null) {
+            clearTimeout(clickTimer);
+            clickTimer = null;
+          }
+          // Replace span with input for editing
+          const input = document.createElement("input");
+          input.type = "text";
+          input.className = "segment-tab-label-editor";
+          input.value = seg.name || "";
+          input.placeholder = `内容段${segIdx + 1}`;
+          input.style.width =
+            Math.max(60, (seg.name || `内容段${segIdx + 1}`).length * 8 + 16) +
+            "px";
+
+          const finishEdit = () => {
+            const val = input.value.trim();
+            seg.name = val;
+            rule._activeSegIdx = segIdx;
+            this.renderRules(rule.id);
+          };
+
+          const cancelEdit = () => {
+            rule._activeSegIdx = segIdx;
+            this.renderRules(rule.id);
+          };
+
+          input.addEventListener("blur", finishEdit);
+          input.addEventListener("keydown", (ke: KeyboardEvent) => {
+            ke.stopPropagation();
+            if (ke.key === "Enter") {
+              ke.preventDefault();
+              finishEdit();
+            } else if (ke.key === "Escape") {
+              ke.preventDefault();
+              cancelEdit();
+            }
+          });
+
+          tabLabel.replaceWith(input);
+          input.focus();
+          input.select();
         });
 
         // 启用/禁用勾选框
@@ -1392,7 +1446,11 @@ export default class PresetPanelView extends ItemView {
             if (Array.isArray(rule.contentSegments)) {
               rule.contentSegments.splice(segIdx, 1);
               if (rule.contentSegments.length === 0) {
-                rule.contentSegments.push({ enabled: true, text: "" });
+                rule.contentSegments.push({
+                  enabled: true,
+                  name: "",
+                  text: "",
+                });
               }
               if (rule._activeSegIdx >= rule.contentSegments.length) {
                 rule._activeSegIdx = rule.contentSegments.length - 1;
@@ -1414,7 +1472,7 @@ export default class PresetPanelView extends ItemView {
         if (!Array.isArray(rule.contentSegments)) {
           rule.contentSegments = this._getRuleSegments(rule);
         }
-        rule.contentSegments.push({ enabled: true, text: "" });
+        rule.contentSegments.push({ enabled: true, name: "", text: "" });
         rule._activeSegIdx = rule.contentSegments.length - 1;
         this.renderRules(rule.id);
       });
@@ -1690,12 +1748,17 @@ export default class PresetPanelView extends ItemView {
       Array.isArray(rule.contentSegments) &&
       rule.contentSegments.length > 0
     ) {
+      // Backward compatibility: ensure every segment has a `name` field
+      rule.contentSegments.forEach((seg: any, i: number) => {
+        if (seg.name === undefined) seg.name = "";
+      });
       return rule.contentSegments;
     }
     // Legacy: create from contentRaw
     return [
       {
         enabled: true,
+        name: "",
         text: String(
           rule.contentRaw ?? (rule.content && rule.content.content) ?? ""
         ),
@@ -1840,7 +1903,7 @@ export default class PresetPanelView extends ItemView {
             target: "system",
             content: { role: "system", content: "" },
             contentRaw: src,
-            contentSegments: [{ enabled: true, text: src }],
+            contentSegments: [{ enabled: true, name: "", text: src }],
             collapsed: true,
           };
           rules.push(newRule);
@@ -2005,6 +2068,7 @@ export default class PresetPanelView extends ItemView {
         delete r.height;
         delete r.contentSegments;
         delete r._activeSegIdx;
+        delete r.name;
         if (r.content && typeof r.content === "object") {
           delete r.content.raw;
         }

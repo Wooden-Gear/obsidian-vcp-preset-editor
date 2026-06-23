@@ -357,11 +357,35 @@
   z-index: 1;
 }
 
-/* 标签名 */
+/* 标签名（可双击编辑） */
 .segment-tab-label {
   cursor: pointer;
   padding: 0 2px;
   color: inherit;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-bottom: 1px dashed transparent;
+  transition: border-color 0.15s ease;
+}
+.segment-tab-label:hover {
+  border-bottom-color: var(--text-muted);
+}
+
+/* 标签名内联编辑器（双击后替换 span 的 input） */
+.segment-tab-label-editor {
+  font-size: 0.85em;
+  height: 20px;
+  padding: 0 4px;
+  margin: 0;
+  border: 1px solid var(--interactive-accent);
+  border-radius: 2px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  outline: none;
+  box-sizing: border-box;
+  min-width: 50px;
 }
 
 /* 标签内勾选框 */
