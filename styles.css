@@ -228,11 +228,23 @@
   display: none;
 }
 /* Status row: 可条件显示的状态行（位于按钮行与名称/描述行之间） */
-.vcptavern-status-row { width: 100%; }
-.vcptavern-status-row .status { display: none; padding: 4px 6px; font-size: 0.9em; }
-.vcptavern-status-row .status.error { color: var(--danger); }
-.vcptavern-status-row .status.success { color: var(--interactive); }
-.vcptavern-status-row .status.warning { color: var(--warning); }
+.vcptavern-status-row {
+  width: 100%;
+}
+.vcptavern-status-row .status {
+  display: none;
+  padding: 4px 6px;
+  font-size: 0.9em;
+}
+.vcptavern-status-row .status.error {
+  color: var(--danger);
+}
+.vcptavern-status-row .status.success {
+  color: var(--interactive);
+}
+.vcptavern-status-row .status.warning {
+  color: var(--warning);
+}
 
 /* Wiki link suggestions */
 .vcp-wiki-suggest-item {
@@ -259,4 +271,76 @@
   border-top: 1px solid var(--background-modifier-border);
   padding-top: 2px;
   margin-top: 2px;
+}
+
+/* 内容段容器 */
+.segments-container {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+/* 内容段行 */
+.segment-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+}
+
+/* 段勾选框 */
+.segment-checkbox {
+  flex-shrink: 0;
+  margin-top: 20px; /* 与 textarea 第一行文字对齐 */
+  cursor: pointer;
+}
+
+/* 段文本域 */
+.segment-textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 4px;
+  resize: vertical;
+  font-size: 0.9em;
+  line-height: 1.4;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 3px;
+  background-color: var(--background-primary);
+}
+
+/* 段删除按钮 */
+.segment-delete-btn {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  line-height: 1;
+  font-size: 1.1em;
+  color: var(--text-error);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  cursor: pointer;
+  margin-top: 16px;
+}
+.segment-delete-btn:hover {
+  background: var(--background-modifier-hover);
+  border-color: var(--background-modifier-border);
+}
+
+/* 添加内容段按钮 */
+.add-segment-btn {
+  width: 100%;
+  padding: 4px 8px;
+  line-height: 1;
+  font-size: 0.9em;
+  text-align: center;
+  cursor: pointer;
+  border: 1px dashed var(--background-modifier-border);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-muted);
+}
+.add-segment-btn:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
 }

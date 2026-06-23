@@ -823,26 +823,28 @@ class NewPresetModal extends obsidian.Modal {
     onOpen() {
         const contentEl = this.contentEl;
         contentEl.empty();
-        contentEl.createEl('h3', { text: '新建预设' });
-        const row = contentEl.createDiv({ cls: 'form-row' });
-        row.createEl('label', { text: '名称' });
-        this.inputEl = row.createEl('input');
-        this.inputEl.type = 'text';
-        this.inputEl.style.width = '100%';
-        const buttons = contentEl.createDiv({ cls: 'modal-buttons' });
-        const okBtn = buttons.createEl('button', { text: '确定' });
-        const cancelBtn = buttons.createEl('button', { text: '取消' });
-        okBtn.addEventListener('click', () => {
-            const name = this.inputEl ? String(this.inputEl.value || '').trim() : null;
+        contentEl.createEl("h3", { text: "新建预设" });
+        const row = contentEl.createDiv({ cls: "form-row" });
+        row.createEl("label", { text: "名称" });
+        this.inputEl = row.createEl("input");
+        this.inputEl.type = "text";
+        this.inputEl.style.width = "100%";
+        const buttons = contentEl.createDiv({ cls: "modal-buttons" });
+        const okBtn = buttons.createEl("button", { text: "确定" });
+        const cancelBtn = buttons.createEl("button", { text: "取消" });
+        okBtn.addEventListener("click", () => {
+            const name = this.inputEl
+                ? String(this.inputEl.value || "").trim()
+                : null;
             this.onSubmit(name || null);
             this.close();
         });
-        cancelBtn.addEventListener('click', () => {
+        cancelBtn.addEventListener("click", () => {
             this.onSubmit(null);
             this.close();
         });
-        this.inputEl.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
+        this.inputEl.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
                 e.preventDefault();
                 okBtn.click();
             }
@@ -864,7 +866,7 @@ class PresetPanelView extends obsidian.ItemView {
         this.currentPreset = null;
         this.lastSavedPreset = null;
         this.saving = false;
-        this.editMode = 'source';
+        this.editMode = "source";
         // 追踪正在编辑的元素
         this.editingElements = new Set();
         // 防抖超时句柄
@@ -875,115 +877,120 @@ class PresetPanelView extends obsidian.ItemView {
         this.plugin = plugin;
     }
     getViewType() {
-        return 'vcptavern-preset-view';
+        return "vcptavern-preset-view";
     }
     getDisplayText() {
-        return 'VCPTavern 预设';
+        return "VCPTavern 预设";
     }
     async onOpen() {
         const container = this.containerEl;
         container.empty();
-        const root = container.createDiv({ cls: 'vcptavern-root' });
+        const root = container.createDiv({ cls: "vcptavern-root" });
         // layout: vertical column so top controls are above the editor and editor fills width
         // Removed inline style, relying on styles.css: .vcptavern-root { flex-direction: column; gap: 4px; }
         try {
-            root.removeAttribute('style');
+            root.removeAttribute("style");
         }
         catch (e) { }
         // top bar: controls and preset select in a single row
-        const topBar = root.createDiv({ cls: 'vcptavern-top' });
+        const topBar = root.createDiv({ cls: "vcptavern-top" });
         // Removed inline style, relying on styles.css: .vcptavern-top { display: flex; gap: 4px; }
         try {
-            topBar.removeAttribute('style');
+            topBar.removeAttribute("style");
         }
         catch (e) { }
         // order: 刷新, 预设下拉, 新建, 删除, 保存, 自动保存
-        this.refreshBtn = topBar.createEl('button', { text: '刷新' });
-        this.presetSelect = topBar.createEl('select');
+        this.refreshBtn = topBar.createEl("button", { text: "刷新" });
+        this.presetSelect = topBar.createEl("select");
         // Ensure presetSelect takes up remaining space (redundant if CSS works, but required by task)
         try {
-            this.presetSelect.style.flex = '1';
+            this.presetSelect.style.flex = "1";
         }
         catch (e) { }
-        this.newBtn = topBar.createEl('button', { text: '新建' });
-        this.deleteBtn = topBar.createEl('button', { text: '删除' });
-        this.saveBtn = topBar.createEl('button', { text: '保存' });
-        const autosaveWrap = topBar.createDiv({ cls: 'autosave' });
-        autosaveWrap.createSpan({ text: '自动保存:' });
-        const autosaveToggle = autosaveWrap.createEl('input');
-        autosaveToggle.type = 'checkbox';
+        this.newBtn = topBar.createEl("button", { text: "新建" });
+        this.deleteBtn = topBar.createEl("button", { text: "删除" });
+        this.saveBtn = topBar.createEl("button", { text: "保存" });
+        const autosaveWrap = topBar.createDiv({ cls: "autosave" });
+        autosaveWrap.createSpan({ text: "自动保存:" });
+        const autosaveToggle = autosaveWrap.createEl("input");
+        autosaveToggle.type = "checkbox";
         autosaveToggle.checked = !!this.plugin.settings.autosaveOnChange;
-        autosaveToggle.addEventListener('change', async () => {
+        autosaveToggle.addEventListener("change", async () => {
             this.plugin.settings.autosaveOnChange = autosaveToggle.checked;
             await this.plugin.saveSettings();
         });
         // 新增：在“第一行（按钮行）和第二行（名称/描述行）之间”插入可条件显示的状态行
-        const statusRow = root.createDiv({ cls: 'vcptavern-status-row' });
-        this.statusEl = statusRow.createDiv({ cls: 'status' });
+        const statusRow = root.createDiv({ cls: "vcptavern-status-row" });
+        this.statusEl = statusRow.createDiv({ cls: "status" });
         try {
-            this.statusEl.style.display = 'none';
+            this.statusEl.style.display = "none";
         }
         catch (e) { }
-        const right = root.createDiv({ cls: 'vcptavern-right' });
+        const right = root.createDiv({ cls: "vcptavern-right" });
         this.rightContainer = right;
         // make the right (main) container take full width and grow to fill available space
         // Removed inline style, relying on styles.css: .vcptavern-right { flex: 1; display: flex; flex-direction: column; gap: 4px; }
         try {
-            right.removeAttribute('style');
+            right.removeAttribute("style");
         }
         catch (e) { }
         // content container (now only holds the editor)
-        const content = right.createDiv({ cls: 'content-container' });
+        const content = right.createDiv({ cls: "content-container" });
         // ensure content area expands to fill the main container
         // Removed inline style, relying on styles.css: .content-container { flex: 1; display: flex; flex-direction: column; }
         try {
-            content.removeAttribute('style');
+            content.removeAttribute("style");
         }
         catch (e) { }
-        this.editorEl = content.createDiv({ cls: 'editor', attr: { style: 'flex:1;overflow:auto;' } }); // 移除 display:none
+        this.editorEl = content.createDiv({
+            cls: "editor",
+            attr: { style: "flex:1;overflow:auto;" },
+        }); // 移除 display:none
         // name & desc (合并到一行，移除标签，使用 placeholder)
-        const nameDescRow = this.editorEl.createDiv({ cls: 'form-row name-desc-row' });
-        this.nameInput = nameDescRow.createEl('input');
-        this.nameInput.type = 'text';
-        this.nameInput.placeholder = '名称';
-        this.nameInput.style.flex = '1';
+        const nameDescRow = this.editorEl.createDiv({
+            cls: "form-row name-desc-row",
+        });
+        this.nameInput = nameDescRow.createEl("input");
+        this.nameInput.type = "text";
+        this.nameInput.placeholder = "名称";
+        this.nameInput.style.flex = "1";
         this.nameInput.readOnly = true; // 预设名称在服务器端与文件名绑定，不可更改
-        this.nameInput.classList.add('readonly-input'); // 可选：用于 CSS 样式控制
-        this.descInput = nameDescRow.createEl('input');
-        this.descInput.type = 'text';
-        this.descInput.placeholder = '描述';
-        this.descInput.style.flex = '1';
+        this.nameInput.classList.add("readonly-input"); // 可选：用于 CSS 样式控制
+        this.descInput = nameDescRow.createEl("input");
+        this.descInput.type = "text";
+        this.descInput.placeholder = "描述";
+        this.descInput.style.flex = "1";
         // rules header
-        const rulesHeader = this.editorEl.createDiv({ cls: 'rules-header' });
-        rulesHeader.createEl('h4', { text: '规则' });
-        this.addRuleBtn = rulesHeader.createEl('button', { text: '添加规则' });
-        this.rulesContainer = this.editorEl.createDiv({ cls: 'rules-container' });
-        this.refreshBtn.addEventListener('click', () => this.refreshPresets(true));
-        this.newBtn.addEventListener('click', async () => {
+        const rulesHeader = this.editorEl.createDiv({ cls: "rules-header" });
+        rulesHeader.createEl("h4", { text: "规则" });
+        this.addRuleBtn = rulesHeader.createEl("button", { text: "添加规则" });
+        this.rulesContainer = this.editorEl.createDiv({ cls: "rules-container" });
+        this.refreshBtn.addEventListener("click", () => this.refreshPresets(true));
+        this.newBtn.addEventListener("click", async () => {
             const modal = new NewPresetModal(this.app, async (name) => {
                 if (!name)
                     return;
                 if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
-                    this.setStatus('名称不合法', 'error', 3000);
+                    this.setStatus("名称不合法", "error", 3000);
                     return;
                 }
                 try {
                     const auth = this.plugin._buildAuth();
-                    await savePreset(this.plugin.settings.baseUrl, name, { name, description: '', rules: [] }, auth);
-                    this.setStatus(`预设 ${name} 已创建`, 'success', 3000);
+                    await savePreset(this.plugin.settings.baseUrl, name, { name, description: "", rules: [] }, auth);
+                    this.setStatus(`预设 ${name} 已创建`, "success", 3000);
                     await this.refreshPresets();
                 }
                 catch (e) {
                     console.error(e);
-                    this.setStatus('创建预设失败，请查看控制台', 'error', 5000);
+                    this.setStatus("创建预设失败，请查看控制台", "error", 5000);
                 }
             });
             modal.open();
         });
         // register change handler for preset select (only once)
         if (this.presetSelect) {
-            this.presetSelect.addEventListener('change', async () => {
-                const name = String(this.presetSelect.value || '').trim();
+            this.presetSelect.addEventListener("change", async () => {
+                const name = String(this.presetSelect.value || "").trim();
                 if (!name)
                     return;
                 const noLocalChanges = this.currentPreset == null ||
@@ -999,13 +1006,15 @@ class PresetPanelView extends obsidian.ItemView {
                     })
                         .filter((id) => id !== null);
                     const uniqueRuleIds = Array.from(new Set(ruleIds));
-                    const ruleMsg = uniqueRuleIds.length > 0 ? `规则未保存: ${uniqueRuleIds.join(', ')}` : '存在未保存的本地更改';
-                    this.setStatus(`${ruleMsg}，已取消切换`, 'warning');
+                    const ruleMsg = uniqueRuleIds.length > 0
+                        ? `规则未保存: ${uniqueRuleIds.join(", ")}`
+                        : "存在未保存的本地更改";
+                    this.setStatus(`${ruleMsg}，已取消切换`, "warning");
                     if (this.currentPreset && this.currentPreset.name) {
                         this.presetSelect.value = this.currentPreset.name;
                     }
                     else {
-                        this.presetSelect.value = '';
+                        this.presetSelect.value = "";
                     }
                     return;
                 }
@@ -1016,14 +1025,19 @@ class PresetPanelView extends obsidian.ItemView {
                 }
                 catch (err) {
                     console.error(err);
-                    this.setStatus('加载预设失败: ' + (err && err.message ? err.message : String(err)), 'error', 5000);
+                    this.setStatus("加载预设失败: " +
+                        (err && err.message
+                            ? err.message
+                            : String(err)), "error", 5000);
                 }
             });
         }
-        this.deleteBtn.addEventListener('click', async () => {
-            const name = this.presetSelect ? String(this.presetSelect.value || '') : '';
+        this.deleteBtn.addEventListener("click", async () => {
+            const name = this.presetSelect
+                ? String(this.presetSelect.value || "")
+                : "";
             if (!name) {
-                this.setStatus('未选择任何预设', 'warning', 3000);
+                this.setStatus("未选择任何预设", "warning", 3000);
                 return;
             }
             if (!window.confirm(`确定删除预设 "${name}" 吗？此操作不可撤销。`))
@@ -1031,34 +1045,34 @@ class PresetPanelView extends obsidian.ItemView {
             try {
                 const auth = this.plugin._buildAuth();
                 await deletePreset(this.plugin.settings.baseUrl, name, auth);
-                if (typeof this.plugin.deletePresetSource === 'function') {
+                if (typeof this.plugin.deletePresetSource === "function") {
                     this.plugin.deletePresetSource(name);
                 }
-                this.setStatus(`预设 ${name} 已删除`, 'success', 3000);
+                this.setStatus(`预设 ${name} 已删除`, "success", 3000);
                 this.currentPreset = null;
                 this.lastSavedPreset = null;
                 if (this.rulesContainer)
-                    this.rulesContainer.innerHTML = '';
+                    this.rulesContainer.innerHTML = "";
                 if (this.nameInput)
-                    this.nameInput.value = '';
+                    this.nameInput.value = "";
                 if (this.descInput)
-                    this.descInput.value = '';
+                    this.descInput.value = "";
                 await this.refreshPresets();
                 if (this.presetSelect) {
-                    this.presetSelect.value = '';
+                    this.presetSelect.value = "";
                 }
             }
             catch (e) {
                 console.error(e);
-                this.setStatus('删除预设失败，请查看控制台', 'error', 5000);
+                this.setStatus("删除预设失败，请查看控制台", "error", 5000);
             }
         });
-        this.saveBtn.addEventListener('click', async () => {
+        this.saveBtn.addEventListener("click", async () => {
             await this.saveCurrentPreset(true);
         });
-        this.addRuleBtn.addEventListener('click', () => {
+        this.addRuleBtn.addEventListener("click", () => {
             if (!this.currentPreset) {
-                this.setStatus('请先选择或加载一个预设', 'warning', 3000);
+                this.setStatus("请先选择或加载一个预设", "warning", 3000);
                 return;
             }
             // 展开新规则，收起其他所有规则
@@ -1068,12 +1082,12 @@ class PresetPanelView extends obsidian.ItemView {
             const tmpId = `rule-${Date.now()}`;
             const newRule = {
                 id: tmpId,
-                name: '新规则',
+                name: "新规则",
                 enabled: true,
-                type: 'relative',
-                position: 'before',
-                target: 'system',
-                content: { role: 'system', content: '' },
+                type: "relative",
+                position: "before",
+                target: "system",
+                content: { role: "system", content: "" },
                 collapsed: false, // 新规则默认展开
             };
             this.currentPreset.rules = this.currentPreset.rules || [];
@@ -1086,29 +1100,31 @@ class PresetPanelView extends obsidian.ItemView {
         //   this.currentPreset.name = String(this.nameInput.value || '').trim();
         //   this.maybeAutoSave();
         // });
-        this.nameInput.addEventListener('focus', () => {
+        this.nameInput.addEventListener("focus", () => {
             this.editingElements.add(this.nameInput);
         });
-        this.nameInput.addEventListener('blur', () => {
+        this.nameInput.addEventListener("blur", () => {
             this.editingElements.delete(this.nameInput);
         });
-        this.descInput.addEventListener('input', () => {
+        this.descInput.addEventListener("input", () => {
             if (!this.currentPreset)
                 return;
-            this.currentPreset.description = String(this.descInput.value || '');
+            this.currentPreset.description = String(this.descInput.value || "");
             // Removed maybeAutoSave() to prevent frequent triggers during typing
         });
-        this.descInput.addEventListener('focus', () => {
+        this.descInput.addEventListener("focus", () => {
             this.editingElements.add(this.descInput);
         });
-        this.descInput.addEventListener('blur', () => {
+        this.descInput.addEventListener("blur", () => {
             this.editingElements.delete(this.descInput);
         });
         // 添加 focusout 监听器，在输入控件失焦时触发防抖的自动保存
-        this.rightContainer.addEventListener('focusout', (event) => {
+        this.rightContainer.addEventListener("focusout", (event) => {
             // 检查失焦的元素是否是输入控件
             const target = event.target;
-            if (target && (target.matches('input,textarea,select') || target.closest('input,textarea,select'))) {
+            if (target &&
+                (target.matches("input,textarea,select") ||
+                    target.closest("input,textarea,select"))) {
                 // 清除之前的超时
                 if (this._blurSaveTimeout !== null) {
                     clearTimeout(this._blurSaveTimeout);
@@ -1144,9 +1160,9 @@ class PresetPanelView extends obsidian.ItemView {
         catch (e) { }
     }
     async refreshPresets(forceLoadCurrent) {
-        const baseUrl = this.plugin.settings.baseUrl || '';
+        const baseUrl = this.plugin.settings.baseUrl || "";
         if (!baseUrl) {
-            this.setStatus('请在设置页配置 baseUrl', 'error', 5000);
+            this.setStatus("请在设置页配置 baseUrl", "error", 5000);
             return;
         }
         this.setLoading(true);
@@ -1154,15 +1170,20 @@ class PresetPanelView extends obsidian.ItemView {
             const auth = this.plugin._buildAuth();
             let names = await listPresets(baseUrl, auth);
             // --- Filter out excluded presets from settings ---
-            const excludedRaw = this.plugin.settings.excludedPresets || '';
-            const excludedSet = new Set(excludedRaw.split(/[\n,]+/).map((s) => s.trim()).filter((s) => s.length > 0));
+            const excludedRaw = this.plugin.settings.excludedPresets || "";
+            const excludedSet = new Set(excludedRaw
+                .split(/[\n,]+/)
+                .map((s) => s.trim())
+                .filter((s) => s.length > 0));
             if (excludedSet.size > 0 && Array.isArray(names)) {
                 names = names.filter((name) => !excludedSet.has(name));
             }
-            const localKeys = typeof this.plugin.getPresetSourceKeys === 'function' ? this.plugin.getPresetSourceKeys() : [];
-            const prefix = String(baseUrl || '') + '::';
+            const localKeys = typeof this.plugin.getPresetSourceKeys === "function"
+                ? this.plugin.getPresetSourceKeys()
+                : [];
+            const prefix = String(baseUrl || "") + "::";
             const localNames = localKeys
-                .filter((k) => typeof k === 'string' && k.startsWith(prefix))
+                .filter((k) => typeof k === "string" && k.startsWith(prefix))
                 .map((k) => k.slice(prefix.length));
             const serverSet = new Set(names || []);
             const missingLocal = localNames.filter((n) => n && !serverSet.has(n));
@@ -1171,13 +1192,13 @@ class PresetPanelView extends obsidian.ItemView {
                     if (excludedSet.has(missingName))
                         continue;
                     try {
-                        if (typeof this.plugin.getPresetSourceMap !== 'function')
+                        if (typeof this.plugin.getPresetSourceMap !== "function")
                             continue;
                         const localMap = this.plugin.getPresetSourceMap(missingName) || {};
-                        const localValues = Object.values(localMap || {}).map((v) => String(v !== null && v !== void 0 ? v : ''));
+                        const localValues = Object.values(localMap || {}).map((v) => String(v !== null && v !== void 0 ? v : ""));
                         const hasRefs = localValues.some((v) => extractWikiRefs(v).length > 0);
                         if (!hasRefs) {
-                            if (typeof this.plugin.deletePresetSource === 'function') {
+                            if (typeof this.plugin.deletePresetSource === "function") {
                                 this.plugin.deletePresetSource(missingName);
                             }
                             continue;
@@ -1191,41 +1212,45 @@ class PresetPanelView extends obsidian.ItemView {
                                 id: String(rid),
                                 name: String(rid),
                                 enabled: true,
-                                type: 'relative',
-                                position: 'before',
-                                target: 'system',
-                                content: { role: 'system', content: '' },
-                                contentRaw: String((_a = localMap[rid]) !== null && _a !== void 0 ? _a : ''),
+                                type: "relative",
+                                position: "before",
+                                target: "system",
+                                content: { role: "system", content: "" },
+                                contentRaw: String((_a = localMap[rid]) !== null && _a !== void 0 ? _a : ""),
                                 collapsed: true,
                             });
                         });
-                        const draftPreset = { name: missingName, description: '', rules };
+                        const draftPreset = {
+                            name: missingName,
+                            description: "",
+                            rules,
+                        };
                         const presetToSave = await this._buildPresetForSave(draftPreset);
                         await savePreset(baseUrl, missingName, presetToSave, auth);
                         if (!serverSet.has(missingName)) {
                             names.push(missingName);
                             serverSet.add(missingName);
                         }
-                        this.setStatus(`已创建预设 ${missingName}`, 'success', 3000);
+                        this.setStatus(`已创建预设 ${missingName}`, "success", 3000);
                     }
                     catch (e) {
                         const msg = e && e.message ? e.message : String(e);
-                        this.setStatus(`创建预设 ${missingName} 失败: ${msg}`, 'error', 5000);
+                        this.setStatus(`创建预设 ${missingName} 失败: ${msg}`, "error", 5000);
                     }
                 }
             }
             if (!this.presetSelect)
                 return;
-            this.presetSelect.innerHTML = '';
+            this.presetSelect.innerHTML = "";
             if (!names || names.length === 0) {
-                const opt = new Option('(无预设)', '');
+                const opt = new Option("(无预设)", "");
                 opt.disabled = true;
                 this.presetSelect.add(opt);
-                this.presetSelect.value = '';
+                this.presetSelect.value = "";
                 return;
             }
             // add placeholder prompt (do not auto-load)
-            const placeholder = new Option('(请选择预设)', '');
+            const placeholder = new Option("(请选择预设)", "");
             placeholder.disabled = true;
             this.presetSelect.add(placeholder);
             names.forEach((name) => {
@@ -1239,13 +1264,13 @@ class PresetPanelView extends obsidian.ItemView {
                 catch (e) { }
             }
             else {
-                this.presetSelect.value = '';
+                this.presetSelect.value = "";
             }
             // If this refresh was triggered by user (forceLoadCurrent=true) and there's a selected value,
             // attempt to load it into the editor only when it's safe (no local unsaved changes).
             const force = !!forceLoadCurrent;
             if (force) {
-                const selectedName = String((this.presetSelect && this.presetSelect.value) || '').trim();
+                const selectedName = String((this.presetSelect && this.presetSelect.value) || "").trim();
                 if (selectedName) {
                     try {
                         const noLocalChanges = this.currentPreset == null ||
@@ -1259,26 +1284,32 @@ class PresetPanelView extends obsidian.ItemView {
                             // Do not overwrite local unsaved changes; inform via status (no Notice)
                             const diffs = this._diffPresetContents(this.currentPreset, this.lastSavedPreset);
                             const ruleIds = diffs
-                                .map(d => {
+                                .map((d) => {
                                 const match = d.match(/:([^:]+)$/);
                                 return match ? match[1] : null;
                             })
-                                .filter(id => id !== null);
+                                .filter((id) => id !== null);
                             const uniqueRuleIds = Array.from(new Set(ruleIds));
-                            const ruleMsg = uniqueRuleIds.length > 0 ? `规则未保存: ${uniqueRuleIds.join(', ')}` : '存在未保存的本地更改';
-                            this.setStatus(`${ruleMsg}，刷新未加载预设`, 'warning');
+                            const ruleMsg = uniqueRuleIds.length > 0
+                                ? `规则未保存: ${uniqueRuleIds.join(", ")}`
+                                : "存在未保存的本地更改";
+                            this.setStatus(`${ruleMsg}，刷新未加载预设`, "warning");
                         }
                     }
                     catch (err) {
                         console.error(err);
-                        this.setStatus('加载预设失败: ' + (err && err.message ? err.message : String(err)), 'error', 5000);
+                        this.setStatus("加载预设失败: " +
+                            (err && err.message
+                                ? err.message
+                                : String(err)), "error", 5000);
                     }
                 }
             }
         }
         catch (err) {
-            console.error('refreshPresets error', err);
-            this.setStatus('刷新预设失败: ' + (err && err.message ? err.message : String(err)), 'error', 5000);
+            console.error("refreshPresets error", err);
+            this.setStatus("刷新预设失败: " +
+                (err && err.message ? err.message : String(err)), "error", 5000);
         }
         finally {
             this.setLoading(false);
@@ -1287,46 +1318,52 @@ class PresetPanelView extends obsidian.ItemView {
     setLoading(flag) {
         this.loading = flag;
         if (this.refreshBtn) {
-            this.refreshBtn.textContent = flag ? '刷新中…' : '刷新';
+            this.refreshBtn.textContent = flag ? "刷新中…" : "刷新";
             if (flag)
-                this.refreshBtn.setAttribute('disabled', 'true');
+                this.refreshBtn.setAttribute("disabled", "true");
             else
-                this.refreshBtn.removeAttribute('disabled');
+                this.refreshBtn.removeAttribute("disabled");
         }
     }
     // helper: validate preset
     validatePreset(preset) {
-        var _a, _b;
         if (!preset)
-            return { ok: false, message: '预设为空' };
-        const name = String(preset.name || '').trim();
+            return { ok: false, message: "预设为空" };
+        const name = String(preset.name || "").trim();
         if (!name)
-            return { ok: false, message: '预设名称不能为空' };
+            return { ok: false, message: "预设名称不能为空" };
         if (!/^[a-zA-Z0-9_-]+$/.test(name))
-            return { ok: false, message: '预设名称只能包含英文字母、数字、下划线和连字符' };
+            return {
+                ok: false,
+                message: "预设名称只能包含英文字母、数字、下划线和连字符",
+            };
         if (!Array.isArray(preset.rules))
             return { ok: true };
         for (let i = 0; i < preset.rules.length; i++) {
             const r = preset.rules[i];
             if (!r.id)
                 return { ok: false, message: `规则 ${i + 1} 缺少 id` };
-            if (!r.name || String(r.name).trim() === '')
+            if (!r.name || String(r.name).trim() === "")
                 return { ok: false, message: `规则 ${i + 1} 的 name 不能为空` };
-            if (r.type === 'relative' || r.type === 'embed') {
-                if (!['before', 'after'].includes(r.position))
+            if (r.type === "relative" || r.type === "embed") {
+                if (!["before", "after"].includes(r.position))
                     return { ok: false, message: `规则 ${i + 1} 的 position 非法` };
                 if (!r.target)
                     return { ok: false, message: `规则 ${i + 1} 的 target 不能为空` };
             }
-            else if (r.type === 'depth') {
+            else if (r.type === "depth") {
                 if (!r.depth || Number(r.depth) < 1)
                     return { ok: false, message: `规则 ${i + 1} 的 depth 必须 >= 1` };
             }
-            const txt = String((_b = (_a = r.contentRaw) !== null && _a !== void 0 ? _a : (r.content && r.content.content)) !== null && _b !== void 0 ? _b : '');
-            if (txt.trim() === '')
+            const segments = this._getRuleSegments(r);
+            const enabledText = this._enabledSegmentsText(segments);
+            if (enabledText.trim() === "")
                 return { ok: false, message: `规则 ${i + 1} 的 content 不能为空` };
-            if (txt.length > 5000)
-                return { ok: false, message: `规则 ${i + 1} 的 content 超过 5000 字符` };
+            if (enabledText.length > 5000)
+                return {
+                    ok: false,
+                    message: `规则 ${i + 1} 的 content 超过 5000 字符`,
+                };
         }
         return { ok: true };
     }
@@ -1339,7 +1376,7 @@ class PresetPanelView extends obsidian.ItemView {
             return false;
         if (!this.currentPreset) {
             if (manual)
-                this.setStatus('没有加载的预设可保存', 'warning', 3000);
+                this.setStatus("没有加载的预设可保存", "warning", 3000);
             return false;
         }
         // sync values from DOM to currentPreset before validation
@@ -1347,15 +1384,19 @@ class PresetPanelView extends obsidian.ItemView {
             this.syncEditorValues();
         }
         catch (e) { }
-        if (typeof this.plugin.setPresetSourceMap === 'function' && this.currentPreset && this.currentPreset.name) {
+        if (typeof this.plugin.setPresetSourceMap === "function" &&
+            this.currentPreset &&
+            this.currentPreset.name) {
             const m = {};
-            const rs = Array.isArray(this.currentPreset.rules) ? this.currentPreset.rules : [];
+            const rs = Array.isArray(this.currentPreset.rules)
+                ? this.currentPreset.rules
+                : [];
             rs.forEach((r) => {
-                var _a;
-                const id = String((r && r.id) || '');
+                var _a, _b;
+                const id = String((r && r.id) || "");
                 if (!id)
                     return;
-                m[id] = String((_a = r.contentRaw) !== null && _a !== void 0 ? _a : '');
+                m[id] = String((_b = (_a = this._segmentsToRaw(r.contentSegments)) !== null && _a !== void 0 ? _a : r.contentRaw) !== null && _b !== void 0 ? _b : "");
             });
             this.plugin.setPresetSourceMap(this.currentPreset.name, m);
         }
@@ -1366,18 +1407,19 @@ class PresetPanelView extends obsidian.ItemView {
         catch (e) { }
         const expandFailures = this._lastExpandFailures || [];
         if (expandFailures.length > 0) {
-            const msg = '引用展开失败（保留原文保存）: ' + expandFailures.slice(0, 3).join(', ');
-            this.setStatus(msg, 'warning', 5000);
+            const msg = "引用展开失败（保留原文保存）: " +
+                expandFailures.slice(0, 3).join(", ");
+            this.setStatus(msg, "warning", 5000);
         }
         const v = this.validatePreset(this.currentPreset);
         if (!v.ok) {
-            const msg = '验证失败: ' + (v.message || '请检查字段');
-            this.setStatus(msg, 'error', 5000);
+            const msg = "验证失败: " + (v.message || "请检查字段");
+            this.setStatus(msg, "error", 5000);
             return false;
         }
         this.saving = true;
-        this.setStatus('保存中...', 'loading');
-        const inputs = this.rightContainer.querySelectorAll('input,select,textarea,button');
+        this.setStatus("保存中...", "loading");
+        const inputs = this.rightContainer.querySelectorAll("input,select,textarea,button");
         inputs.forEach((el) => (el.disabled = true));
         try {
             const auth = this.plugin._buildAuth();
@@ -1386,8 +1428,8 @@ class PresetPanelView extends obsidian.ItemView {
             const fresh = await getPreset(this.plugin.settings.baseUrl, newName, auth);
             const diffs = this._diffPresetContents(presetToSave, fresh);
             if (diffs.length > 0) {
-                const msg = '服务器保存结果与本地展开内容不一致: ' + diffs.slice(0, 3).join(', ');
-                this.setStatus(msg, 'warning', 5000);
+                const msg = "服务器保存结果与本地展开内容不一致: " + diffs.slice(0, 3).join(", ");
+                this.setStatus(msg, "warning", 5000);
             }
             await this.loadIntoEditor(fresh);
             await this.refreshPresets();
@@ -1397,17 +1439,17 @@ class PresetPanelView extends obsidian.ItemView {
                 }
                 catch (e) { }
             }
-            this.setStatus('保存成功', 'success', 3000);
+            this.setStatus("保存成功", "success", 3000);
             return true;
         }
         catch (err) {
-            console.error('save error', err);
+            console.error("save error", err);
             const msg = err && err.message ? err.message : String(err);
-            if (msg.indexOf('401') !== -1 || msg.indexOf('403') !== -1) {
-                this.setStatus('认证失败，请检查设置', 'error', 5000);
+            if (msg.indexOf("401") !== -1 || msg.indexOf("403") !== -1) {
+                this.setStatus("认证失败，请检查设置", "error", 5000);
             }
             else {
-                this.setStatus('保存失败: ' + msg, 'error', 5000);
+                this.setStatus("保存失败: " + msg, "error", 5000);
             }
             return false;
         }
@@ -1425,7 +1467,7 @@ class PresetPanelView extends obsidian.ItemView {
             return;
         // 暂停自动保存以避免输入时频繁触发
         if (this.editingElements.size > 0) {
-            this.setStatus('编辑中，自动保存已暂停', 'info');
+            this.setStatus("编辑中，自动保存已暂停", "info");
             return;
         }
         // sync DOM back to model before auto-save checks
@@ -1435,31 +1477,35 @@ class PresetPanelView extends obsidian.ItemView {
         catch (e) { }
         // 如果存在未完成的临时规则（id 以 rule- 开头且 content 为空），暂停自动保存
         const rules = this.currentPreset.rules || [];
-        const hasIncompleteTmp = rules.some((r) => { var _a, _b; return r && r.id && String(r.id).startsWith('rule-') && String((_b = (_a = r.contentRaw) !== null && _a !== void 0 ? _a : (r.content && r.content.content)) !== null && _b !== void 0 ? _b : '').trim() === ''; });
+        const hasIncompleteTmp = rules.some((r) => {
+            if (!r || !r.id || !String(r.id).startsWith("rule-"))
+                return false;
+            const segments = this._getRuleSegments(r);
+            return this._enabledSegmentsText(segments).trim() === "";
+        });
         if (hasIncompleteTmp) {
-            this.setStatus('存在未完成的临时规则，自动保存已暂停', 'warning');
+            this.setStatus("存在未完成的临时规则，自动保存已暂停", "warning");
             return;
         }
         // 先做一次快速验证，若不通过则中止自动保存并在状态栏提示
         const v = this.validatePreset(this.currentPreset);
         if (!v.ok) {
-            this.setStatus('自动保存中止: ' + (v.message || '验证失败'), 'warning');
+            this.setStatus("自动保存中止: " + (v.message || "验证失败"), "warning");
             return;
         }
         this.saveCurrentPreset(false).catch((e) => {
-            console.error('autosave error', e);
-            this.setStatus('自动保存失败', 'error');
+            console.error("autosave error", e);
+            this.setStatus("自动保存失败", "error");
         });
     }
     hasReferencedFilePath(path) {
-        const p = String(path || '');
+        const p = String(path || "");
         if (!p)
             return false;
         const refs = this.getReferencedFilePaths();
         return refs.includes(p);
     }
     getReferencedFilePaths() {
-        var _a, _b;
         const preset = this.currentPreset;
         if (!preset || !Array.isArray(preset.rules))
             return [];
@@ -1467,24 +1513,25 @@ class PresetPanelView extends obsidian.ItemView {
             var _a, _b, _c;
             try {
                 const f = (_c = (_b = (_a = this.app) === null || _a === void 0 ? void 0 : _a.workspace) === null || _b === void 0 ? void 0 : _b.getActiveFile) === null || _c === void 0 ? void 0 : _c.call(_b);
-                return f && f.path ? String(f.path) : '';
+                return f && f.path ? String(f.path) : "";
             }
             catch (e) {
-                return '';
+                return "";
             }
         })();
         const out = [];
         const seen = new Set();
         for (const r of preset.rules) {
-            const raw = String((_b = (_a = r === null || r === void 0 ? void 0 : r.contentRaw) !== null && _a !== void 0 ? _a : ((r === null || r === void 0 ? void 0 : r.content) && r.content.content)) !== null && _b !== void 0 ? _b : '');
-            if (raw.indexOf('[[') < 0)
+            const segments = this._getRuleSegments(r);
+            const raw = this._segmentsToRaw(segments);
+            if (raw.indexOf("[[") < 0)
                 continue;
             const refs = extractWikiRefs(raw);
             if (refs.length === 0)
                 continue;
             for (const ref of refs) {
                 const f = resolveFile(this.app, ref.filePart, sourcePath);
-                const p = f && f.path ? String(f.path) : '';
+                const p = f && f.path ? String(f.path) : "";
                 if (!p)
                     continue;
                 if (seen.has(p))
@@ -1503,7 +1550,7 @@ class PresetPanelView extends obsidian.ItemView {
         if (!this.currentPreset)
             return false;
         if (this.editingElements.size > 0) {
-            this.setStatus('编辑中，自动保存已暂停', 'info');
+            this.setStatus("编辑中，自动保存已暂停", "info");
             return false;
         }
         try {
@@ -1511,22 +1558,27 @@ class PresetPanelView extends obsidian.ItemView {
         }
         catch (e) { }
         const rules = this.currentPreset.rules || [];
-        const hasIncompleteTmp = rules.some((r) => { var _a, _b; return r && r.id && String(r.id).startsWith('rule-') && String((_b = (_a = r.contentRaw) !== null && _a !== void 0 ? _a : (r.content && r.content.content)) !== null && _b !== void 0 ? _b : '').trim() === ''; });
+        const hasIncompleteTmp = rules.some((r) => {
+            if (!r || !r.id || !String(r.id).startsWith("rule-"))
+                return false;
+            const segments = this._getRuleSegments(r);
+            return this._enabledSegmentsText(segments).trim() === "";
+        });
         if (hasIncompleteTmp) {
-            this.setStatus('存在未完成的临时规则，自动保存已暂停', 'warning');
+            this.setStatus("存在未完成的临时规则，自动保存已暂停", "warning");
             return false;
         }
         const v = this.validatePreset(this.currentPreset);
         if (!v.ok) {
-            this.setStatus('自动保存中止: ' + (v.message || '验证失败'), 'warning');
+            this.setStatus("自动保存中止: " + (v.message || "验证失败"), "warning");
             return false;
         }
         try {
             return await this.saveCurrentPreset(false);
         }
         catch (e) {
-            console.error('autosave error', e);
-            this.setStatus('自动保存失败', 'error');
+            console.error("autosave error", e);
+            this.setStatus("自动保存失败", "error");
             return false;
         }
     }
@@ -1543,43 +1595,44 @@ class PresetPanelView extends obsidian.ItemView {
             this._resizeObservers = [];
         }
         this.editingElements.clear();
-        this.rulesContainer.innerHTML = '';
+        this.rulesContainer.innerHTML = "";
         if (!this.currentPreset || !Array.isArray(this.currentPreset.rules))
             return;
         this.currentPreset.rules.forEach((rule, idx) => {
-            var _a, _b, _c;
             // 确保规则有 collapsed 状态
             if (rule.collapsed === undefined) {
                 rule.collapsed = true;
             }
-            const card = this.rulesContainer.createDiv({ cls: 'rule-card' });
-            card.dataset.ruleId = rule.id || '';
+            const card = this.rulesContainer.createDiv({ cls: "rule-card" });
+            card.dataset.ruleId = rule.id || "";
             if (rule.collapsed) {
-                card.classList.add('collapsed');
+                card.classList.add("collapsed");
             }
             if (scrollToId === rule.id) {
                 requestAnimationFrame(() => {
-                    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    card.scrollIntoView({ behavior: "smooth", block: "start" });
                 });
             }
-            const header = card.createDiv({ cls: 'rule-card-header' });
-            const enabledCheckbox = header.createEl('input');
-            enabledCheckbox.type = 'checkbox';
+            const header = card.createDiv({ cls: "rule-card-header" });
+            const enabledCheckbox = header.createEl("input");
+            enabledCheckbox.type = "checkbox";
             enabledCheckbox.checked = !!rule.enabled;
-            enabledCheckbox.addEventListener('change', () => {
+            enabledCheckbox.addEventListener("change", () => {
                 rule.enabled = enabledCheckbox.checked;
                 this.maybeAutoSave();
             });
-            enabledCheckbox.addEventListener('focus', () => {
+            enabledCheckbox.addEventListener("focus", () => {
                 this.editingElements.add(enabledCheckbox);
             });
-            enabledCheckbox.addEventListener('blur', () => {
+            enabledCheckbox.addEventListener("blur", () => {
                 this.editingElements.delete(enabledCheckbox);
             });
             // 新增：收起/展开按钮
-            const collapseBtn = header.createEl('button', { cls: 'collapse-btn' });
-            collapseBtn.textContent = rule.collapsed ? '▶' : '▼';
-            collapseBtn.addEventListener('click', () => {
+            const collapseBtn = header.createEl("button", {
+                cls: "collapse-btn",
+            });
+            collapseBtn.textContent = rule.collapsed ? "▶" : "▼";
+            collapseBtn.addEventListener("click", () => {
                 const targetCollapsed = !rule.collapsed;
                 if (!targetCollapsed) {
                     // 如果要展开当前规则，先收起其他所有规则
@@ -1590,44 +1643,47 @@ class PresetPanelView extends obsidian.ItemView {
                 rule.collapsed = targetCollapsed;
                 this.renderRules(targetCollapsed ? undefined : rule.id);
             });
-            const titleInput = header.createEl('input');
-            titleInput.type = 'text';
-            titleInput.value = rule.name || '';
-            titleInput.style.flex = '1';
-            titleInput.addEventListener('input', () => {
-                rule.name = String(titleInput.value || '').trim();
+            const titleInput = header.createEl("input");
+            titleInput.type = "text";
+            titleInput.value = rule.name || "";
+            titleInput.style.flex = "1";
+            titleInput.addEventListener("input", () => {
+                rule.name = String(titleInput.value || "").trim();
                 // Removed maybeAutoSave() to prevent frequent triggers during typing
             });
-            titleInput.addEventListener('focus', () => {
+            titleInput.addEventListener("focus", () => {
                 this.editingElements.add(titleInput);
             });
-            titleInput.addEventListener('blur', () => {
+            titleInput.addEventListener("blur", () => {
                 this.editingElements.delete(titleInput);
             });
             // 1. 类型 (Type) - 移动到 Header
-            const typeSelect = header.createEl('select');
-            const typePlaceholder = new Option('类型', '');
+            const typeSelect = header.createEl("select");
+            const typePlaceholder = new Option("类型", "");
             typePlaceholder.disabled = true;
             typeSelect.add(typePlaceholder);
-            typeSelect.add(new Option('相对注入', 'relative'));
-            typeSelect.add(new Option('深度注入', 'depth'));
-            typeSelect.add(new Option('嵌入', 'embed'));
-            typeSelect.value = rule.type || 'relative';
-            typeSelect.addEventListener('change', () => {
+            typeSelect.add(new Option("相对注入", "relative"));
+            typeSelect.add(new Option("深度注入", "depth"));
+            typeSelect.add(new Option("嵌入", "embed"));
+            typeSelect.value = rule.type || "relative";
+            typeSelect.addEventListener("change", () => {
                 rule.type = typeSelect.value;
                 this.renderRules(rule.id); // 重新渲染以切换相对/深度字段
                 this.maybeAutoSave();
             });
-            typeSelect.addEventListener('focus', () => {
+            typeSelect.addEventListener("focus", () => {
                 this.editingElements.add(typeSelect);
             });
-            typeSelect.addEventListener('blur', () => {
+            typeSelect.addEventListener("blur", () => {
                 this.editingElements.delete(typeSelect);
             });
-            const upBtn = header.createEl('button', { text: '↑' });
-            const downBtn = header.createEl('button', { text: '↓' });
-            const deleteBtn = header.createEl('button', { cls: 'delete-btn', text: '删除' });
-            upBtn.addEventListener('click', () => {
+            const upBtn = header.createEl("button", { text: "↑" });
+            const downBtn = header.createEl("button", { text: "↓" });
+            const deleteBtn = header.createEl("button", {
+                cls: "delete-btn",
+                text: "删除",
+            });
+            upBtn.addEventListener("click", () => {
                 if (!this.currentPreset)
                     return;
                 if (idx <= 0)
@@ -1637,7 +1693,7 @@ class PresetPanelView extends obsidian.ItemView {
                 this.renderRules();
                 this.maybeAutoSave();
             });
-            downBtn.addEventListener('click', () => {
+            downBtn.addEventListener("click", () => {
                 if (!this.currentPreset)
                     return;
                 const rules = this.currentPreset.rules;
@@ -1647,15 +1703,20 @@ class PresetPanelView extends obsidian.ItemView {
                 this.renderRules();
                 this.maybeAutoSave();
             });
-            deleteBtn.addEventListener('click', () => {
+            deleteBtn.addEventListener("click", () => {
                 if (!this.currentPreset)
                     return;
                 if (!window.confirm(`确定删除规则 "${rule.name || rule.id}" 吗？`))
                     return;
                 try {
-                    const presetName = String(this.currentPreset && this.currentPreset.name ? this.currentPreset.name : '');
-                    const rid = String(rule && rule.id ? rule.id : '');
-                    if (presetName && rid && typeof this.plugin.getPresetSourceMap === 'function' && typeof this.plugin.setPresetSourceMap === 'function') {
+                    const presetName = String(this.currentPreset && this.currentPreset.name
+                        ? this.currentPreset.name
+                        : "");
+                    const rid = String(rule && rule.id ? rule.id : "");
+                    if (presetName &&
+                        rid &&
+                        typeof this.plugin.getPresetSourceMap === "function" &&
+                        typeof this.plugin.setPresetSourceMap === "function") {
                         const m = Object.assign({}, this.plugin.getPresetSourceMap(presetName) || {});
                         if (Object.prototype.hasOwnProperty.call(m, rid)) {
                             delete m[rid];
@@ -1668,148 +1729,211 @@ class PresetPanelView extends obsidian.ItemView {
                 this.renderRules();
                 this.maybeAutoSave();
             });
-            const body = card.createDiv({ cls: 'rule-card-body' });
+            const body = card.createDiv({ cls: "rule-card-body" });
             // --- 顶部控制行 (角色, [位置/目标] 或 [深度]) ---
-            const controlRow = body.createDiv({ cls: 'form-row form-row-group' });
+            const controlRow = body.createDiv({
+                cls: "form-row form-row-group",
+            });
             // 2. 角色 (Role) - 仅在非 embed 类型时显示
-            if (typeSelect.value !== 'embed') {
-                const roleSelect = controlRow.createEl('select');
-                const rolePlaceholder = new Option('角色', '');
+            if (typeSelect.value !== "embed") {
+                const roleSelect = controlRow.createEl("select");
+                const rolePlaceholder = new Option("角色", "");
                 rolePlaceholder.disabled = true;
                 roleSelect.add(rolePlaceholder);
-                roleSelect.add(new Option('system', 'system'));
-                roleSelect.add(new Option('user', 'user'));
-                roleSelect.add(new Option('assistant', 'assistant'));
-                roleSelect.value = (rule.content && rule.content.role) || 'system';
-                roleSelect.addEventListener('change', () => {
+                roleSelect.add(new Option("system", "system"));
+                roleSelect.add(new Option("user", "user"));
+                roleSelect.add(new Option("assistant", "assistant"));
+                roleSelect.value = (rule.content && rule.content.role) || "system";
+                roleSelect.addEventListener("change", () => {
                     rule.content = rule.content || {};
                     rule.content.role = roleSelect.value;
                     this.maybeAutoSave();
                 });
-                roleSelect.addEventListener('focus', () => {
+                roleSelect.addEventListener("focus", () => {
                     this.editingElements.add(roleSelect);
                 });
-                roleSelect.addEventListener('blur', () => {
+                roleSelect.addEventListener("blur", () => {
                     this.editingElements.delete(roleSelect);
                 });
             }
-            if (typeSelect.value === 'relative' || typeSelect.value === 'embed') {
+            if (typeSelect.value === "relative" || typeSelect.value === "embed") {
                 // 3. 目标 (Target)
-                const targetSelect = controlRow.createEl('select');
-                const targetPlaceholder = new Option('目标', '');
+                const targetSelect = controlRow.createEl("select");
+                const targetPlaceholder = new Option("目标", "");
                 targetPlaceholder.disabled = true;
                 targetSelect.add(targetPlaceholder);
-                targetSelect.add(new Option('系统提示', 'system'));
-                targetSelect.add(new Option('第一个用户消息', 'first_user'));
-                targetSelect.add(new Option('最后的用户消息', 'last_user'));
-                targetSelect.value = rule.target || 'system';
-                targetSelect.addEventListener('change', () => {
+                targetSelect.add(new Option("系统提示", "system"));
+                targetSelect.add(new Option("第一个用户消息", "first_user"));
+                targetSelect.add(new Option("最后的用户消息", "last_user"));
+                targetSelect.value = rule.target || "system";
+                targetSelect.addEventListener("change", () => {
                     rule.target = targetSelect.value;
                     this.maybeAutoSave();
                 });
-                targetSelect.addEventListener('focus', () => {
+                targetSelect.addEventListener("focus", () => {
                     this.editingElements.add(targetSelect);
                 });
-                targetSelect.addEventListener('blur', () => {
+                targetSelect.addEventListener("blur", () => {
                     this.editingElements.delete(targetSelect);
                 });
                 // 4. 位置 (Position)
-                const posSelect = controlRow.createEl('select');
-                const posPlaceholder = new Option('位置', '');
+                const posSelect = controlRow.createEl("select");
+                const posPlaceholder = new Option("位置", "");
                 posPlaceholder.disabled = true;
                 posSelect.add(posPlaceholder);
-                posSelect.add(new Option('之前', 'before'));
-                posSelect.add(new Option('之后', 'after'));
-                posSelect.value = rule.position || 'before';
-                posSelect.addEventListener('change', () => {
+                posSelect.add(new Option("之前", "before"));
+                posSelect.add(new Option("之后", "after"));
+                posSelect.value = rule.position || "before";
+                posSelect.addEventListener("change", () => {
                     rule.position = posSelect.value;
                     this.maybeAutoSave();
                 });
-                posSelect.addEventListener('focus', () => {
+                posSelect.addEventListener("focus", () => {
                     this.editingElements.add(posSelect);
                 });
-                posSelect.addEventListener('blur', () => {
+                posSelect.addEventListener("blur", () => {
                     this.editingElements.delete(posSelect);
                 });
             }
-            else if (typeSelect.value === 'depth') {
+            else if (typeSelect.value === "depth") {
                 // 3. 深度 (Depth)
-                const depthInput = controlRow.createEl('input');
-                depthInput.type = 'number';
-                depthInput.min = '1';
-                depthInput.placeholder = '深度';
+                const depthInput = controlRow.createEl("input");
+                depthInput.type = "number";
+                depthInput.min = "1";
+                depthInput.placeholder = "深度";
                 depthInput.value = String(rule.depth || 1);
-                depthInput.addEventListener('input', () => {
-                    rule.depth = Math.max(1, parseInt(depthInput.value || '1', 10));
+                depthInput.addEventListener("input", () => {
+                    rule.depth = Math.max(1, parseInt(depthInput.value || "1", 10));
                     // Removed maybeAutoSave() to prevent frequent triggers during typing
                 });
-                depthInput.addEventListener('focus', () => {
+                depthInput.addEventListener("focus", () => {
                     this.editingElements.add(depthInput);
                 });
-                depthInput.addEventListener('blur', () => {
+                depthInput.addEventListener("blur", () => {
                     this.editingElements.delete(depthInput);
                 });
             }
             // 切换按钮放在位置下拉菜单/深度输入框后面
-            const modeBtn = controlRow.createEl('button', { cls: 'mode-toggle-btn', text: this.editMode === 'source' ? '源' : '阅' });
-            modeBtn.title = this.editMode === 'source' ? '切换到阅览模式' : '切换到源码模式';
-            modeBtn.addEventListener('click', () => {
-                this.editMode = this.editMode === 'source' ? 'preview' : 'source';
+            const modeBtn = controlRow.createEl("button", {
+                cls: "mode-toggle-btn",
+                text: this.editMode === "source" ? "源" : "阅",
+            });
+            modeBtn.title =
+                this.editMode === "source" ? "切换到阅览模式" : "切换到源码模式";
+            modeBtn.addEventListener("click", () => {
+                this.editMode = this.editMode === "source" ? "preview" : "source";
                 this.renderRules(rule.id);
             });
-            const sourceRow = body.createDiv({ cls: 'form-row' });
-            if (this.editMode !== 'source')
-                sourceRow.style.display = 'none';
-            const sourceArea = sourceRow.createEl('textarea');
-            sourceArea.classList.add('rule-content-source');
-            const fallbackSource = String((_a = (rule.content && rule.content.content)) !== null && _a !== void 0 ? _a : '');
-            sourceArea.value = String((_b = rule.contentRaw) !== null && _b !== void 0 ? _b : fallbackSource);
-            sourceArea.placeholder = '源码';
-            sourceArea.style.width = '100%';
-            sourceArea.style.height = rule.height || '180px';
-            sourceArea.addEventListener('input', () => {
-                rule.contentRaw = sourceArea.value;
-                // Removed maybeAutoSave() to prevent frequent triggers during typing
+            // --- 内容段列表（源码模式）---
+            const segmentsContainer = body.createDiv({
+                cls: "segments-container",
             });
-            sourceArea.addEventListener('focus', () => {
-                this.editingElements.add(sourceArea);
-            });
-            sourceArea.addEventListener('blur', () => {
-                this.editingElements.delete(sourceArea);
-            });
-            try {
-                new WikiLinkTextareaSuggest(this.app, sourceArea);
-            }
-            catch (e) { }
-            const viewRow = body.createDiv({ cls: 'form-row' });
-            if (this.editMode !== 'preview')
-                viewRow.style.display = 'none';
-            const viewArea = viewRow.createEl('textarea');
-            viewArea.classList.add('rule-content-view');
-            viewArea.value = String((_c = (rule.content && rule.content.content)) !== null && _c !== void 0 ? _c : '');
-            viewArea.placeholder = '阅览（服务器）';
-            viewArea.style.width = '100%';
-            viewArea.style.height = rule.height || '180px';
-            viewArea.readOnly = true;
-            // 同步高度逻辑
-            const ro = new ResizeObserver((entries) => {
-                for (const entry of entries) {
-                    const target = entry.target;
-                    const height = target.style.height;
-                    if (height && height !== rule.height) {
-                        rule.height = height;
-                        if (target === sourceArea) {
-                            viewArea.style.height = height;
-                        }
-                        else {
-                            sourceArea.style.height = height;
+            if (this.editMode !== "source")
+                segmentsContainer.style.display = "none";
+            // 确保 rule.contentSegments 存在
+            const segList = this._getRuleSegments(rule);
+            segList.forEach((seg, segIdx) => {
+                var _a;
+                const segRow = segmentsContainer.createDiv({ cls: "segment-row" });
+                segRow.dataset.segmentIndex = String(segIdx);
+                // 启用/禁用勾选框
+                const segCheckbox = segRow.createEl("input");
+                segCheckbox.type = "checkbox";
+                segCheckbox.checked = !!seg.enabled;
+                segCheckbox.classList.add("segment-checkbox");
+                segCheckbox.addEventListener("change", () => {
+                    seg.enabled = segCheckbox.checked;
+                    // 更新阅览区域的显示
+                    const viewArea = card.querySelector("textarea.rule-content-view");
+                    if (viewArea) {
+                        const allSegs = this._getRuleSegments(rule);
+                        viewArea.value = this._enabledSegmentsText(allSegs);
+                    }
+                    this.maybeAutoSave();
+                });
+                segCheckbox.addEventListener("focus", () => {
+                    this.editingElements.add(segCheckbox);
+                });
+                segCheckbox.addEventListener("blur", () => {
+                    this.editingElements.delete(segCheckbox);
+                });
+                // 内容文本域
+                const segTextarea = segRow.createEl("textarea");
+                segTextarea.classList.add("segment-textarea");
+                segTextarea.value = String((_a = seg.text) !== null && _a !== void 0 ? _a : "");
+                segTextarea.placeholder = `内容段 ${segIdx + 1}`;
+                segTextarea.style.height = "60px";
+                segTextarea.addEventListener("input", () => {
+                    seg.text = segTextarea.value;
+                    // 同步回 contentSegments 数组
+                    if (Array.isArray(rule.contentSegments) &&
+                        rule.contentSegments[segIdx]) {
+                        rule.contentSegments[segIdx].text = segTextarea.value;
+                    }
+                    // 更新阅览区域的显示
+                    const viewArea = card.querySelector("textarea.rule-content-view");
+                    if (viewArea) {
+                        const allSegs = this._getRuleSegments(rule);
+                        viewArea.value = this._enabledSegmentsText(allSegs);
+                    }
+                    // Removed maybeAutoSave() to prevent frequent triggers during typing
+                });
+                segTextarea.addEventListener("focus", () => {
+                    this.editingElements.add(segTextarea);
+                });
+                segTextarea.addEventListener("blur", () => {
+                    this.editingElements.delete(segTextarea);
+                });
+                // 为每段都绑定 WikiLinkTextareaSuggest
+                try {
+                    new WikiLinkTextareaSuggest(this.app, segTextarea);
+                }
+                catch (e) { }
+                // 删除段按钮
+                const segDeleteBtn = segRow.createEl("button", {
+                    cls: "segment-delete-btn",
+                    text: "×",
+                });
+                segDeleteBtn.title = "删除此内容段";
+                segDeleteBtn.addEventListener("click", () => {
+                    if (window.confirm(`确定删除内容段 ${segIdx + 1} 吗？`)) {
+                        if (Array.isArray(rule.contentSegments)) {
+                            rule.contentSegments.splice(segIdx, 1);
+                            // 确保至少保留一个段
+                            if (rule.contentSegments.length === 0) {
+                                rule.contentSegments.push({ enabled: true, text: "" });
+                            }
+                            this.renderRules(rule.id);
+                            this.maybeAutoSave();
                         }
                     }
-                }
+                });
             });
-            ro.observe(sourceArea);
-            ro.observe(viewArea);
-            this._resizeObservers.push(ro);
+            // 添加段按钮
+            const addSegBtn = segmentsContainer.createEl("button", {
+                cls: "add-segment-btn",
+                text: "+ 添加内容段",
+            });
+            addSegBtn.addEventListener("click", () => {
+                if (!Array.isArray(rule.contentSegments)) {
+                    rule.contentSegments = this._getRuleSegments(rule);
+                }
+                rule.contentSegments.push({ enabled: true, text: "" });
+                this.renderRules(rule.id);
+            });
+            // --- 阅览模式（只显示启用段的合并文本）---
+            const viewRow = body.createDiv({ cls: "form-row" });
+            if (this.editMode !== "preview")
+                viewRow.style.display = "none";
+            const viewArea = viewRow.createEl("textarea");
+            viewArea.classList.add("rule-content-view");
+            // 预览只显示启用段的合并文本
+            const allSegs = this._getRuleSegments(rule);
+            viewArea.value = this._enabledSegmentsText(allSegs);
+            viewArea.placeholder = "阅览（服务器，仅启用段）";
+            viewArea.style.width = "100%";
+            viewArea.style.height = rule.height || "180px";
+            viewArea.readOnly = true;
         });
     }
     // synchronize DOM inputs back to this.currentPreset before validation/saving
@@ -1821,72 +1945,96 @@ class PresetPanelView extends obsidian.ItemView {
         //   this.currentPreset.name = String(this.nameInput?.value || '').trim();
         // } catch (e) {}
         try {
-            this.currentPreset.description = String(((_a = this.descInput) === null || _a === void 0 ? void 0 : _a.value) || '');
+            this.currentPreset.description = String(((_a = this.descInput) === null || _a === void 0 ? void 0 : _a.value) || "");
         }
         catch (e) { }
         this.currentPreset.rules = this.currentPreset.rules || [];
         if (!this.rulesContainer)
             return;
-        const cards = Array.from(this.rulesContainer.querySelectorAll('.rule-card'));
+        const cards = Array.from(this.rulesContainer.querySelectorAll(".rule-card"));
         cards.forEach((card) => {
-            const ruleId = (card.dataset && card.dataset.ruleId) || '';
+            const ruleId = (card.dataset && card.dataset.ruleId) || "";
             if (!ruleId)
                 return;
             const rule = (this.currentPreset.rules || []).find((r) => r && r.id === ruleId);
             if (!rule)
                 return;
-            const header = card.querySelector('.rule-card-header');
+            const header = card.querySelector(".rule-card-header");
             if (!header)
                 return;
-            const chk = header.querySelector('input[type=checkbox]');
+            const chk = header.querySelector("input[type=checkbox]");
             if (chk)
                 rule.enabled = !!chk.checked;
-            const title = header.querySelector('input[type=text]');
+            const title = header.querySelector("input[type=text]");
             if (title)
-                rule.name = String(title.value || '').trim();
-            const body = card.querySelector('.rule-card-body');
+                rule.name = String(title.value || "").trim();
+            const body = card.querySelector(".rule-card-body");
             if (!body)
                 return;
-            const selects = Array.from(body.querySelectorAll('select'));
+            const selects = Array.from(body.querySelectorAll("select"));
             // selects[0] = role (type is now in header)
             // Get type from header
-            const headerSelects = Array.from(header.querySelectorAll('select'));
+            const headerSelects = Array.from(header.querySelectorAll("select"));
             const typeSelect = headerSelects[0];
             if (typeSelect) {
                 const typeVal = typeSelect.value;
                 if (typeVal)
                     rule.type = typeVal;
             }
-            if (rule.type === 'relative') {
+            if (rule.type === "relative") {
                 // selects[0] = role, selects[1] = target, selects[2] = position
                 rule.content = rule.content || {};
-                rule.content.role = (selects[0] && selects[0].value) || (rule.content && rule.content.role) || 'system';
-                rule.target = (selects[1] && selects[1].value) || rule.target || 'system';
-                rule.position = (selects[2] && selects[2].value) || rule.position || 'before';
+                rule.content.role =
+                    (selects[0] && selects[0].value) ||
+                        (rule.content && rule.content.role) ||
+                        "system";
+                rule.target =
+                    (selects[1] && selects[1].value) || rule.target || "system";
+                rule.position =
+                    (selects[2] && selects[2].value) || rule.position || "before";
             }
-            else if (rule.type === 'embed') {
+            else if (rule.type === "embed") {
                 // embed 类型不显示 role select, selects[0] = target, selects[1] = position
-                rule.target = (selects[0] && selects[0].value) || rule.target || 'system';
-                rule.position = (selects[1] && selects[1].value) || rule.position || 'before';
+                rule.target =
+                    (selects[0] && selects[0].value) || rule.target || "system";
+                rule.position =
+                    (selects[1] && selects[1].value) || rule.position || "before";
                 // embed 类型保留原有 role 值
                 rule.content = rule.content || {};
                 if (!rule.content.role) {
-                    rule.content.role = 'system';
+                    rule.content.role = "system";
                 }
             }
-            else if (rule.type === 'depth') {
+            else if (rule.type === "depth") {
                 // selects[0] = role
-                const depthInput = body.querySelector('input[type=number]');
+                const depthInput = body.querySelector("input[type=number]");
                 if (depthInput) {
-                    const d = parseInt(depthInput.value || '1', 10);
+                    const d = parseInt(depthInput.value || "1", 10);
                     rule.depth = isNaN(d) ? rule.depth || 1 : Math.max(1, d);
                 }
                 rule.content = rule.content || {};
-                rule.content.role = (selects[0] && selects[0].value) || (rule.content && rule.content.role) || 'system';
+                rule.content.role =
+                    (selects[0] && selects[0].value) ||
+                        (rule.content && rule.content.role) ||
+                        "system";
             }
-            const source = body.querySelector('textarea.rule-content-source');
-            if (source) {
-                rule.contentRaw = source.value;
+            // 从内容段 textarea 同步到 contentSegments 和 contentRaw
+            const segmentTextareas = body.querySelectorAll("textarea.segment-textarea");
+            const segCheckboxes = body.querySelectorAll("input.segment-checkbox");
+            if (segmentTextareas.length > 0) {
+                if (!Array.isArray(rule.contentSegments)) {
+                    rule.contentSegments = this._getRuleSegments(rule);
+                }
+                rule.contentSegments.forEach((seg, i) => {
+                    if (segmentTextareas[i]) {
+                        seg.text = segmentTextareas[i].value;
+                    }
+                    if (segCheckboxes[i]) {
+                        seg.enabled = segCheckboxes[i].checked;
+                    }
+                });
+                // 更新 contentRaw（所有段的拼接）
+                rule.contentRaw = this._segmentsToRaw(rule.contentSegments);
             }
         });
     }
@@ -1896,37 +2044,37 @@ class PresetPanelView extends obsidian.ItemView {
         this.statusEl.textContent = s;
         if (s) {
             try {
-                this.statusEl.style.display = 'block';
+                this.statusEl.style.display = "block";
             }
             catch (e) { }
-            this.statusEl.className = cls ? `status ${cls}` : 'status';
+            this.statusEl.className = cls ? `status ${cls}` : "status";
             if (timeout > 0) {
                 setTimeout(() => {
                     if (this.statusEl.textContent === s) {
-                        this.setStatus('', '');
+                        this.setStatus("", "");
                     }
                 }, timeout);
             }
         }
         else {
             try {
-                this.statusEl.style.display = 'none';
+                this.statusEl.style.display = "none";
             }
             catch (e) { }
-            this.statusEl.className = 'status';
+            this.statusEl.className = "status";
         }
     }
     async _expandRawContent(raw, memo, sourcePath) {
-        const txt = String(raw !== null && raw !== void 0 ? raw : '');
-        if (txt.indexOf('[[') < 0)
+        const txt = String(raw !== null && raw !== void 0 ? raw : "");
+        if (txt.indexOf("[[") < 0)
             return txt;
         const refs = extractWikiRefs(txt);
         if (refs.length === 0)
             return txt;
-        let out = '';
+        let out = "";
         let last = 0;
         for (const ref of refs) {
-            out += String(txt || '').slice(last, ref.start);
+            out += String(txt || "").slice(last, ref.start);
             let replacement = null;
             try {
                 replacement = await readWikiRefContent(this.app, ref.inner, sourcePath, memo, { includeHeadingLine: true });
@@ -1940,8 +2088,35 @@ class PresetPanelView extends obsidian.ItemView {
                 out += replacement;
             last = ref.end;
         }
-        out += String(txt || '').slice(last);
+        out += String(txt || "").slice(last);
         return out;
+    }
+    _segmentsToRaw(segments) {
+        return (segments || [])
+            .map((s) => { var _a; return String((_a = s.text) !== null && _a !== void 0 ? _a : ""); })
+            .filter((t) => t !== "")
+            .join("\n\n");
+    }
+    _enabledSegmentsText(segments) {
+        return (segments || [])
+            .filter((s) => s.enabled)
+            .map((s) => { var _a; return String((_a = s.text) !== null && _a !== void 0 ? _a : ""); })
+            .filter((t) => t !== "")
+            .join("\n\n");
+    }
+    _getRuleSegments(rule) {
+        var _a, _b;
+        if (Array.isArray(rule.contentSegments) &&
+            rule.contentSegments.length > 0) {
+            return rule.contentSegments;
+        }
+        // Legacy: create from contentRaw
+        return [
+            {
+                enabled: true,
+                text: String((_b = (_a = rule.contentRaw) !== null && _a !== void 0 ? _a : (rule.content && rule.content.content)) !== null && _b !== void 0 ? _b : ""),
+            },
+        ];
     }
     async loadIntoEditor(preset) {
         var _a, _b, _c;
@@ -1950,38 +2125,42 @@ class PresetPanelView extends obsidian.ItemView {
             try {
                 if (!this.currentPreset || !this.currentPreset.name)
                     return {};
-                if (typeof this.plugin.getPresetSourceMap !== 'function')
+                if (typeof this.plugin.getPresetSourceMap !== "function")
                     return {};
-                return this.plugin.getPresetSourceMap(this.currentPreset.name) || {};
+                return (this.plugin.getPresetSourceMap(this.currentPreset.name) || {});
             }
             catch (e) {
                 return {};
             }
         })();
-        const rules = this.currentPreset && Array.isArray(this.currentPreset.rules) ? this.currentPreset.rules : [];
-        const serverIds = new Set(rules.map((r) => String((r && r.id) || '')));
+        const rules = this.currentPreset && Array.isArray(this.currentPreset.rules)
+            ? this.currentPreset.rules
+            : [];
+        const serverIds = new Set(rules.map((r) => String((r && r.id) || "")));
         const nextSource = Object.assign({}, localSource || {});
         const conflictRuleIds = [];
         const sourcePath = (() => {
             var _a, _b, _c;
             try {
                 const f = (_c = (_b = (_a = this.app) === null || _a === void 0 ? void 0 : _a.workspace) === null || _b === void 0 ? void 0 : _b.getActiveFile) === null || _c === void 0 ? void 0 : _c.call(_b);
-                return f && f.path ? String(f.path) : '';
+                return f && f.path ? String(f.path) : "";
             }
             catch (e) {
-                return '';
+                return "";
             }
         })();
         const memo = new Map();
         for (const r of rules) {
             if (!r)
                 continue;
-            if (!r.content || typeof r.content !== 'object')
-                r.content = { role: 'system', content: '' };
-            const rid = String(r.id || '');
-            const localRaw = rid && Object.prototype.hasOwnProperty.call(localSource, rid) ? String((_a = localSource[rid]) !== null && _a !== void 0 ? _a : '') : '';
-            const localHasRefs = localRaw !== '' && extractWikiRefs(localRaw).length > 0;
-            const serverContent = String((_b = (r.content && r.content.content)) !== null && _b !== void 0 ? _b : '');
+            if (!r.content || typeof r.content !== "object")
+                r.content = { role: "system", content: "" };
+            const rid = String(r.id || "");
+            const localRaw = rid && Object.prototype.hasOwnProperty.call(localSource, rid)
+                ? String((_a = localSource[rid]) !== null && _a !== void 0 ? _a : "")
+                : "";
+            const localHasRefs = localRaw !== "" && extractWikiRefs(localRaw).length > 0;
+            const serverContent = String((_b = (r.content && r.content.content)) !== null && _b !== void 0 ? _b : "");
             if (localHasRefs) {
                 const expandedLocal = await this._expandRawContent(localRaw, memo, sourcePath);
                 if (expandedLocal !== serverContent)
@@ -1993,14 +2172,18 @@ class PresetPanelView extends obsidian.ItemView {
             }
             r.contentRaw = String((_c = nextSource[rid]) !== null && _c !== void 0 ? _c : serverContent);
             delete r.content.raw;
+            // 新增：迁移到 contentSegments 模型
+            if (!Array.isArray(r.contentSegments) || r.contentSegments.length === 0) {
+                r.contentSegments = [{ enabled: true, text: r.contentRaw || "" }];
+            }
         }
         const missingIds = Object.keys(localSource || {}).filter((rid) => rid && !serverIds.has(String(rid)));
         const missingWithRefs = [];
         const missingNoRefs = [];
         missingIds.forEach((rid) => {
             var _a;
-            const raw = String((_a = localSource[rid]) !== null && _a !== void 0 ? _a : '');
-            if (raw !== '' && extractWikiRefs(raw).length > 0)
+            const raw = String((_a = localSource[rid]) !== null && _a !== void 0 ? _a : "");
+            if (raw !== "" && extractWikiRefs(raw).length > 0)
                 missingWithRefs.push(rid);
             else
                 missingNoRefs.push(rid);
@@ -2013,16 +2196,17 @@ class PresetPanelView extends obsidian.ItemView {
             if (ok) {
                 missingWithRefs.forEach((rid) => {
                     var _a;
-                    const src = String((_a = localSource[rid]) !== null && _a !== void 0 ? _a : '');
+                    const src = String((_a = localSource[rid]) !== null && _a !== void 0 ? _a : "");
                     const newRule = {
                         id: String(rid),
                         name: String(rid),
                         enabled: true,
-                        type: 'relative',
-                        position: 'before',
-                        target: 'system',
-                        content: { role: 'system', content: '' },
+                        type: "relative",
+                        position: "before",
+                        target: "system",
+                        content: { role: "system", content: "" },
                         contentRaw: src,
+                        contentSegments: [{ enabled: true, text: src }],
                         collapsed: true,
                     };
                     rules.push(newRule);
@@ -2031,7 +2215,7 @@ class PresetPanelView extends obsidian.ItemView {
                 if (localOrder.length > 0) {
                     const byId = {};
                     rules.forEach((r) => {
-                        const id = String((r && r.id) || '');
+                        const id = String((r && r.id) || "");
                         if (!id)
                             return;
                         byId[id] = r;
@@ -2046,7 +2230,7 @@ class PresetPanelView extends obsidian.ItemView {
                         used.add(String(rid));
                     });
                     rules.forEach((r) => {
-                        const id = String((r && r.id) || '');
+                        const id = String((r && r.id) || "");
                         if (!id || used.has(id))
                             return;
                         merged.push(r);
@@ -2056,21 +2240,25 @@ class PresetPanelView extends obsidian.ItemView {
                 }
             }
         }
-        if (typeof this.plugin.setPresetSourceMap === 'function' && this.currentPreset && this.currentPreset.name) {
+        if (typeof this.plugin.setPresetSourceMap === "function" &&
+            this.currentPreset &&
+            this.currentPreset.name) {
             this.plugin.setPresetSourceMap(this.currentPreset.name, nextSource);
         }
         if (conflictRuleIds.length > 0) {
-            const msg = `检测到本地引用与服务器内容冲突: ${conflictRuleIds.slice(0, 5).join(', ')}，已保留本地源码，请在源码框中处理后保存`;
-            this.setStatus(msg, 'warning', 8000);
+            const msg = `检测到本地引用与服务器内容冲突: ${conflictRuleIds
+                .slice(0, 5)
+                .join(", ")}，已保留本地源码，请在源码框中处理后保存`;
+            this.setStatus(msg, "warning", 8000);
         }
         this.lastSavedPreset = this.deepClone(this.currentPreset);
         if (this.nameInput)
-            this.nameInput.value = this.currentPreset.name || '';
+            this.nameInput.value = this.currentPreset.name || "";
         if (this.descInput)
-            this.descInput.value = this.currentPreset.description || '';
+            this.descInput.value = this.currentPreset.description || "";
         this.renderRules();
         try {
-            if (typeof this.plugin.resetReferencedChangeState === 'function') {
+            if (typeof this.plugin.resetReferencedChangeState === "function") {
                 this.plugin.resetReferencedChangeState();
             }
         }
@@ -2085,28 +2273,28 @@ class PresetPanelView extends obsidian.ItemView {
                 return;
             const byId = {};
             for (const r of preset.rules) {
-                const rid = String((r && r.id) || '');
+                const rid = String((r && r.id) || "");
                 if (!rid)
                     continue;
-                const txt = String((_a = (r && r.content && r.content.content)) !== null && _a !== void 0 ? _a : '');
+                const txt = String((_a = (r && r.content && r.content.content)) !== null && _a !== void 0 ? _a : "");
                 byId[rid] = txt;
             }
             for (const r of this.currentPreset.rules || []) {
-                const rid = String((r && r.id) || '');
+                const rid = String((r && r.id) || "");
                 if (!rid)
                     continue;
-                if (!r.content || typeof r.content !== 'object')
-                    r.content = { role: 'system', content: '' };
+                if (!r.content || typeof r.content !== "object")
+                    r.content = { role: "system", content: "" };
                 if (Object.prototype.hasOwnProperty.call(byId, rid)) {
                     r.content.content = byId[rid];
                 }
             }
-            const cards = Array.from(this.rulesContainer.querySelectorAll('.rule-card'));
+            const cards = Array.from(this.rulesContainer.querySelectorAll(".rule-card"));
             cards.forEach((card) => {
-                const rid = String((card && card.dataset && card.dataset.ruleId) || '');
+                const rid = String((card && card.dataset && card.dataset.ruleId) || "");
                 if (!rid)
                     return;
-                const view = card.querySelector('textarea.rule-content-view');
+                const view = card.querySelector("textarea.rule-content-view");
                 if (!view)
                     return;
                 if (Object.prototype.hasOwnProperty.call(byId, rid)) {
@@ -2126,17 +2314,17 @@ class PresetPanelView extends obsidian.ItemView {
             const bmap = {};
             ar.forEach((r) => {
                 var _a;
-                const id = String((r && r.id) || '');
+                const id = String((r && r.id) || "");
                 if (!id)
                     return;
-                amap[id] = String((_a = (r && r.content && r.content.content)) !== null && _a !== void 0 ? _a : '');
+                amap[id] = String((_a = (r && r.content && r.content.content)) !== null && _a !== void 0 ? _a : "");
             });
             br.forEach((r) => {
                 var _a;
-                const id = String((r && r.id) || '');
+                const id = String((r && r.id) || "");
                 if (!id)
                     return;
-                bmap[id] = String((_a = (r && r.content && r.content.content)) !== null && _a !== void 0 ? _a : '');
+                bmap[id] = String((_a = (r && r.content && r.content.content)) !== null && _a !== void 0 ? _a : "");
             });
             const ids = new Set([...Object.keys(amap), ...Object.keys(bmap)]);
             for (const id of ids) {
@@ -2152,8 +2340,9 @@ class PresetPanelView extends obsidian.ItemView {
                     diffs.push(`内容不同:${id}`);
                 }
             }
-            if (String((_a = (a && a.description)) !== null && _a !== void 0 ? _a : '') !== String((_b = (b && b.description)) !== null && _b !== void 0 ? _b : ''))
-                diffs.push('描述不同');
+            if (String((_a = (a && a.description)) !== null && _a !== void 0 ? _a : "") !==
+                String((_b = (b && b.description)) !== null && _b !== void 0 ? _b : ""))
+                diffs.push("描述不同");
             return diffs;
         }
         catch (e) {
@@ -2170,7 +2359,7 @@ class PresetPanelView extends obsidian.ItemView {
                     continue;
                 delete r.collapsed;
                 delete r.height;
-                if (r.content && typeof r.content === 'object') {
+                if (r.content && typeof r.content === "object") {
                     delete r.content.raw;
                 }
             }
@@ -2189,10 +2378,10 @@ class PresetPanelView extends obsidian.ItemView {
             var _a, _b, _c;
             try {
                 const f = (_c = (_b = (_a = this.app) === null || _a === void 0 ? void 0 : _a.workspace) === null || _b === void 0 ? void 0 : _b.getActiveFile) === null || _c === void 0 ? void 0 : _c.call(_b);
-                return f && f.path ? String(f.path) : '';
+                return f && f.path ? String(f.path) : "";
             }
             catch (e) {
-                return '';
+                return "";
             }
         })();
         const memo = new Map();
@@ -2202,12 +2391,14 @@ class PresetPanelView extends obsidian.ItemView {
                 continue;
             delete r.collapsed;
             delete r.height;
-            if (!r.content || typeof r.content !== 'object')
+            if (!r.content || typeof r.content !== "object")
                 continue;
-            const raw = String((_b = (_a = r.contentRaw) !== null && _a !== void 0 ? _a : r.content.content) !== null && _b !== void 0 ? _b : '');
+            // 使用启用段的文本（过滤掉禁用的段）
+            const raw = this._enabledSegmentsText(r.contentSegments) ||
+                String((_b = (_a = r.contentRaw) !== null && _a !== void 0 ? _a : r.content.content) !== null && _b !== void 0 ? _b : "");
             r.contentRaw = raw;
             delete r.content.raw;
-            if (raw.indexOf('[[') < 0) {
+            if (raw.indexOf("[[") < 0) {
                 r.content.content = raw;
                 // Do not send local-only raw to server.
                 delete r.contentRaw;
@@ -2219,10 +2410,10 @@ class PresetPanelView extends obsidian.ItemView {
                 delete r.contentRaw;
                 continue;
             }
-            let out = '';
+            let out = "";
             let last = 0;
             for (const ref of refs) {
-                out += String(raw || '').slice(last, ref.start);
+                out += String(raw || "").slice(last, ref.start);
                 let replacement = null;
                 try {
                     replacement = await readWikiRefContent(this.app, ref.inner, sourcePath, memo, { includeHeadingLine: true });
@@ -2239,7 +2430,7 @@ class PresetPanelView extends obsidian.ItemView {
                 }
                 last = ref.end;
             }
-            out += String(raw || '').slice(last);
+            out += String(raw || "").slice(last);
             r.content.content = out;
             // Do not send local-only raw to server.
             delete r.contentRaw;
