@@ -1388,6 +1388,7 @@ class PresetPanelView extends obsidian.ItemView {
             this.currentPreset &&
             this.currentPreset.name) {
             const m = {};
+            const segMap = {};
             const rs = Array.isArray(this.currentPreset.rules)
                 ? this.currentPreset.rules
                 : [];
@@ -1397,8 +1398,12 @@ class PresetPanelView extends obsidian.ItemView {
                 if (!id)
                     return;
                 m[id] = String((_b = (_a = this._segmentsToRaw(r.contentSegments)) !== null && _a !== void 0 ? _a : r.contentRaw) !== null && _b !== void 0 ? _b : "");
+                segMap[id] = r.contentSegments || [{ enabled: true, text: "" }];
             });
             this.plugin.setPresetSourceMap(this.currentPreset.name, m);
+            if (typeof this.plugin.setPresetSegmentsMap === "function") {
+                this.plugin.setPresetSegmentsMap(this.currentPreset.name, segMap);
+            }
         }
         const presetToSave = await this._buildPresetForSave(this.currentPreset);
         try {
@@ -1749,6 +1754,17 @@ class PresetPanelView extends obsidian.ItemView {
                         if (Object.prototype.hasOwnProperty.call(m, rid)) {
                             delete m[rid];
                             this.plugin.setPresetSourceMap(presetName, m);
+                        }
+                    }
+                    // Also clean up presetSegmentsStore
+                    if (presetName &&
+                        rid &&
+                        typeof this.plugin.getPresetSegmentsMap === "function" &&
+                        typeof this.plugin.setPresetSegmentsMap === "function") {
+                        const segMap = Object.assign({}, this.plugin.getPresetSegmentsMap(presetName) || {});
+                        if (Object.prototype.hasOwnProperty.call(segMap, rid)) {
+                            delete segMap[rid];
+                            this.plugin.setPresetSegmentsMap(presetName, segMap);
                         }
                     }
                 }
@@ -2188,6 +2204,19 @@ class PresetPanelView extends obsidian.ItemView {
                 return {};
             }
         })();
+        const localSegments = (() => {
+            try {
+                if (!this.currentPreset || !this.currentPreset.name)
+                    return {};
+                if (typeof this.plugin.getPresetSegmentsMap !== "function")
+                    return {};
+                return (this.plugin.getPresetSegmentsMap(this.currentPreset.name) ||
+                    {});
+            }
+            catch (e) {
+                return {};
+            }
+        })();
         const rules = this.currentPreset && Array.isArray(this.currentPreset.rules)
             ? this.currentPreset.rules
             : [];
@@ -2227,9 +2256,15 @@ class PresetPanelView extends obsidian.ItemView {
             }
             r.contentRaw = String((_c = nextSource[rid]) !== null && _c !== void 0 ? _c : serverContent);
             delete r.content.raw;
-            // 新增：迁移到 contentSegments 模型
+            // 新增：迁移到 contentSegments 模型（优先从本地存储恢复）
             if (!Array.isArray(r.contentSegments) || r.contentSegments.length === 0) {
-                r.contentSegments = [{ enabled: true, text: r.contentRaw || "" }];
+                const stored = rid ? localSegments[rid] : null;
+                if (Array.isArray(stored) && stored.length > 0) {
+                    r.contentSegments = stored;
+                }
+                else {
+                    r.contentSegments = [{ enabled: true, text: r.contentRaw || "" }];
+                }
             }
         }
         const missingIds = Object.keys(localSource || {}).filter((rid) => rid && !serverIds.has(String(rid)));
@@ -2414,6 +2449,8 @@ class PresetPanelView extends obsidian.ItemView {
                     continue;
                 delete r.collapsed;
                 delete r.height;
+                delete r.contentSegments;
+                delete r._activeSegIdx;
                 if (r.content && typeof r.content === "object") {
                     delete r.content.raw;
                 }
@@ -2446,11 +2483,15 @@ class PresetPanelView extends obsidian.ItemView {
                 continue;
             delete r.collapsed;
             delete r.height;
-            if (!r.content || typeof r.content !== "object")
+            delete r._activeSegIdx;
+            if (!r.content || typeof r.content !== "object") {
+                delete r.contentSegments;
                 continue;
+            }
             // 使用启用段的文本（过滤掉禁用的段）
             const raw = this._enabledSegmentsText(r.contentSegments) ||
                 String((_b = (_a = r.contentRaw) !== null && _a !== void 0 ? _a : r.content.content) !== null && _b !== void 0 ? _b : "");
+            delete r.contentSegments;
             r.contentRaw = raw;
             delete r.content.raw;
             if (raw.indexOf("[[") < 0) {
@@ -2495,7 +2536,7 @@ class PresetPanelView extends obsidian.ItemView {
     }
 }
 
-const VIEW_TYPE = 'vcptavern-preset-view';
+const VIEW_TYPE = "vcptavern-preset-view";
 class VCPTavernEditorPlugin extends obsidian.Plugin {
     constructor() {
         super(...arguments);
@@ -2510,15 +2551,15 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
         this.addSettingTab(new VCPTavernSettingTab(this.app, this));
         this.registerView(VIEW_TYPE, (leaf) => new PresetPanelView(this.app, leaf, this));
         this.addCommand({
-            id: 'vcptavern:open-editor',
-            name: 'vcptavern:open-editor',
+            id: "vcptavern:open-editor",
+            name: "vcptavern:open-editor",
             callback: async () => {
                 await this.openView();
             },
         });
         this.addCommand({
-            id: 'vcptavern:refresh-presets',
-            name: 'vcptavern:refresh-presets',
+            id: "vcptavern:refresh-presets",
+            name: "vcptavern:refresh-presets",
             callback: async () => {
                 const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
                 if (leaves.length === 0) {
@@ -2527,31 +2568,31 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
                 const viewLeaf = this.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
                 // @ts-ignore
                 const view = viewLeaf.view;
-                if (view && typeof view.refreshPresets === 'function') {
+                if (view && typeof view.refreshPresets === "function") {
                     view.refreshPresets();
                 }
                 else {
-                    new obsidian.Notice('VCPTavern 编辑器未就绪');
+                    new obsidian.Notice("VCPTavern 编辑器未就绪");
                 }
             },
         });
         this.addCommand({
-            id: 'vcptavern:new-preset',
-            name: 'vcptavern:new-preset',
+            id: "vcptavern:new-preset",
+            name: "vcptavern:new-preset",
             callback: () => {
                 new PresetNameModal(this.app, async (name) => {
                     const auth = this._buildAuth();
                     try {
-                        await savePreset(this.settings.baseUrl, name, { name, description: '', rules: [] }, auth);
+                        await savePreset(this.settings.baseUrl, name, { name, description: "", rules: [] }, auth);
                         // refresh view
                         const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
                         if (leaves.length > 0) {
                             // @ts-ignore
                             const view = leaves[0].view;
-                            if (view && typeof view.setStatus === 'function') {
-                                view.setStatus(`预设 ${name} 已创建`, 'success', 3000);
+                            if (view && typeof view.setStatus === "function") {
+                                view.setStatus(`预设 ${name} 已创建`, "success", 3000);
                             }
-                            if (view && typeof view.refreshPresets === 'function')
+                            if (view && typeof view.refreshPresets === "function")
                                 view.refreshPresets();
                         }
                         else {
@@ -2564,29 +2605,29 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
                         if (leaves.length > 0) {
                             // @ts-ignore
                             const view = leaves[0].view;
-                            if (view && typeof view.setStatus === 'function') {
-                                view.setStatus('创建预设失败，请查看控制台', 'error', 5000);
+                            if (view && typeof view.setStatus === "function") {
+                                view.setStatus("创建预设失败，请查看控制台", "error", 5000);
                             }
                         }
                         else {
-                            new obsidian.Notice('创建预设失败，请查看控制台');
+                            new obsidian.Notice("创建预设失败，请查看控制台");
                         }
                     }
                 }).open();
             },
         });
         this.addCommand({
-            id: 'vcptavern:save-current-preset',
-            name: 'vcptavern:save-current-preset',
+            id: "vcptavern:save-current-preset",
+            name: "vcptavern:save-current-preset",
             callback: async () => {
                 const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
                 if (leaves.length === 0) {
-                    new obsidian.Notice('未打开 VCPTavern 编辑器');
+                    new obsidian.Notice("未打开 VCPTavern 编辑器");
                     return;
                 }
                 // @ts-ignore
                 const view = leaves[0].view;
-                if (view && typeof view.saveCurrentPreset === 'function') {
+                if (view && typeof view.saveCurrentPreset === "function") {
                     try {
                         await view.saveCurrentPreset(true);
                     }
@@ -2595,23 +2636,23 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
                     }
                 }
                 else {
-                    new obsidian.Notice('编辑器未就绪');
+                    new obsidian.Notice("编辑器未就绪");
                 }
             },
         });
         this.addCommand({
-            id: 'vcptavern:toggle-autosave',
-            name: 'vcptavern:toggle-autosave',
+            id: "vcptavern:toggle-autosave",
+            name: "vcptavern:toggle-autosave",
             callback: async () => {
                 this.settings.autosaveOnChange = !this.settings.autosaveOnChange;
                 await this.saveSettings();
-                const msg = `编辑时自动保存已${this.settings.autosaveOnChange ? '启用' : '禁用'}`;
+                const msg = `编辑时自动保存已${this.settings.autosaveOnChange ? "启用" : "禁用"}`;
                 const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
                 if (leaves.length > 0) {
                     // @ts-ignore
                     const view = leaves[0].view;
-                    if (view && typeof view.setStatus === 'function') {
-                        view.setStatus(msg, 'info', 3000);
+                    if (view && typeof view.setStatus === "function") {
+                        view.setStatus(msg, "info", 3000);
                     }
                 }
                 else {
@@ -2619,14 +2660,16 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
                 }
             },
         });
-        const registerEvent = this.registerEvent ? this.registerEvent.bind(this) : null;
-        const vaultRef = this.app.vault.on('modify', (file) => {
+        const registerEvent = this.registerEvent
+            ? this.registerEvent.bind(this)
+            : null;
+        const vaultRef = this.app.vault.on("modify", (file) => {
             try {
-                const p = String(file && file.path ? file.path : '');
+                const p = String(file && file.path ? file.path : "");
                 if (!p)
                     return;
                 const view = this._getCurrentView();
-                if (!view || typeof view.hasReferencedFilePath !== 'function')
+                if (!view || typeof view.hasReferencedFilePath !== "function")
                     return;
                 if (!view.hasReferencedFilePath(p))
                     return;
@@ -2637,7 +2680,7 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
         });
         if (registerEvent)
             registerEvent(vaultRef);
-        const leafRef = this.app.workspace.on('active-leaf-change', (leaf) => {
+        const leafRef = this.app.workspace.on("active-leaf-change", (leaf) => {
             let nextPath = null;
             try {
                 const f = leaf && leaf.view && leaf.view.file ? leaf.view.file : null;
@@ -2654,7 +2697,7 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
             if (!this._refChangedPaths.has(prev))
                 return;
             const view = this._getCurrentView();
-            if (!view || typeof view.hasReferencedFilePath !== 'function')
+            if (!view || typeof view.hasReferencedFilePath !== "function")
                 return;
             if (!view.hasReferencedFilePath(prev)) {
                 this._refChangedPaths.delete(prev);
@@ -2677,22 +2720,22 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
             const fromPreset = raw.presetRawStore || {};
             for (const k of Object.keys(fromPreset || {})) {
                 const v = fromPreset[k];
-                if (!v || typeof v !== 'object')
+                if (!v || typeof v !== "object")
                     continue;
                 if (Array.isArray(v.rules)) {
                     const m = {};
                     for (const r of v.rules) {
-                        const id = String(r && r.id ? r.id : '');
+                        const id = String(r && r.id ? r.id : "");
                         if (!id)
                             continue;
-                        const txt = String((_c = (_b = (_a = r.contentRaw) !== null && _a !== void 0 ? _a : (r.content && r.content.raw)) !== null && _b !== void 0 ? _b : (r.content && r.content.content)) !== null && _c !== void 0 ? _c : '');
+                        const txt = String((_c = (_b = (_a = r.contentRaw) !== null && _a !== void 0 ? _a : (r.content && r.content.raw)) !== null && _b !== void 0 ? _b : (r.content && r.content.content)) !== null && _c !== void 0 ? _c : "");
                         m[id] = txt;
                     }
                     migratedPresetStore[k] = m;
                     continue;
                 }
                 const keys = Object.keys(v);
-                const looksLikeMap = keys.every((kk) => typeof v[kk] === 'string');
+                const looksLikeMap = keys.every((kk) => typeof v[kk] === "string");
                 if (looksLikeMap) {
                     migratedPresetStore[k] = Object.assign({}, v);
                 }
@@ -2703,12 +2746,12 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
             const fromRule = raw.ruleRawStore || {};
             for (const k of Object.keys(fromRule || {})) {
                 const v = fromRule[k];
-                if (!v || typeof v !== 'object')
+                if (!v || typeof v !== "object")
                     continue;
                 if (!migratedPresetStore[k])
                     migratedPresetStore[k] = {};
                 for (const rid of Object.keys(v)) {
-                    migratedPresetStore[k][String(rid)] = String((_d = v[rid]) !== null && _d !== void 0 ? _d : '');
+                    migratedPresetStore[k][String(rid)] = String((_d = v[rid]) !== null && _d !== void 0 ? _d : "");
                 }
             }
         }
@@ -2716,6 +2759,7 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
         this._data = {
             settings: Object.assign({}, DEFAULT_SETTINGS, settingsFromDisk),
             presetRawStore: migratedPresetStore,
+            presetSegmentsStore: raw.presetSegmentsStore || {},
         };
         this.settings = this._data.settings;
     }
@@ -2725,7 +2769,11 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
     }
     async saveSettings() {
         if (!this._data)
-            this._data = { settings: this.settings, presetRawStore: {} };
+            this._data = {
+                settings: this.settings,
+                presetRawStore: {},
+                presetSegmentsStore: {},
+            };
         this._data.settings = this.settings;
         await this.saveData(this._data);
     }
@@ -2737,14 +2785,14 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
                 this._saveDataTimeout = null;
                 if (!this._data)
                     return;
-                this.saveData(this._data).catch((e) => console.error('persist data error', e));
+                this.saveData(this._data).catch((e) => console.error("persist data error", e));
             }, 600);
         }
         catch (e) { }
     }
     _presetKey(presetName) {
-        const baseUrl = String((this.settings && this.settings.baseUrl) || '');
-        return baseUrl + '::' + String(presetName || '');
+        const baseUrl = String((this.settings && this.settings.baseUrl) || "");
+        return baseUrl + "::" + String(presetName || "");
     }
     getPresetSourceMap(presetName) {
         try {
@@ -2752,7 +2800,7 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
                 return {};
             const key = this._presetKey(presetName);
             const v = this._data.presetRawStore[key];
-            if (!v || typeof v !== 'object')
+            if (!v || typeof v !== "object")
                 return {};
             return v;
         }
@@ -2763,11 +2811,45 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
     setPresetSourceMap(presetName, sourceByRuleId) {
         try {
             if (!this._data)
-                this._data = { settings: this.settings, presetRawStore: {} };
+                this._data = {
+                    settings: this.settings,
+                    presetRawStore: {},
+                    presetSegmentsStore: {},
+                };
             if (!this._data.presetRawStore)
                 this._data.presetRawStore = {};
             const key = this._presetKey(presetName);
             this._data.presetRawStore[key] = Object.assign({}, sourceByRuleId || {});
+            this._schedulePersist();
+        }
+        catch (e) { }
+    }
+    getPresetSegmentsMap(presetName) {
+        try {
+            if (!this._data || !this._data.presetSegmentsStore)
+                return {};
+            const key = this._presetKey(presetName);
+            const v = this._data.presetSegmentsStore[key];
+            if (!v || typeof v !== "object")
+                return {};
+            return v;
+        }
+        catch (e) {
+            return {};
+        }
+    }
+    setPresetSegmentsMap(presetName, segmentsByRuleId) {
+        try {
+            if (!this._data)
+                this._data = {
+                    settings: this.settings,
+                    presetRawStore: {},
+                    presetSegmentsStore: {},
+                };
+            if (!this._data.presetSegmentsStore)
+                this._data.presetSegmentsStore = {};
+            const key = this._presetKey(presetName);
+            this._data.presetSegmentsStore[key] = Object.assign({}, segmentsByRuleId || {});
             this._schedulePersist();
         }
         catch (e) { }
@@ -2781,21 +2863,32 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
                 delete this._data.presetRawStore[key];
                 this._schedulePersist();
             }
+            if (this._data.presetSegmentsStore &&
+                this._data.presetSegmentsStore[key]) {
+                delete this._data.presetSegmentsStore[key];
+                this._schedulePersist();
+            }
         }
         catch (e) { }
     }
     async openView() {
-        await this.app.workspace.getRightLeaf(false).setViewState({ type: VIEW_TYPE, active: true });
+        await this.app.workspace
+            .getRightLeaf(false)
+            .setViewState({ type: VIEW_TYPE, active: true });
         const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
         if (leaves.length > 0) {
             this.app.workspace.revealLeaf(leaves[0]);
         }
     }
     _buildAuth() {
-        if (this.settings.authMode === 'bearer') {
-            return { type: 'bearer', token: this.settings.bearerToken || '' };
+        if (this.settings.authMode === "bearer") {
+            return { type: "bearer", token: this.settings.bearerToken || "" };
         }
-        return { type: 'basic', username: this.settings.basicUsername || '', password: this.settings.basicPassword || '' };
+        return {
+            type: "basic",
+            username: this.settings.basicUsername || "",
+            password: this.settings.basicPassword || "",
+        };
     }
     resetReferencedChangeState() {
         try {
@@ -2842,7 +2935,7 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
         if (this._refChangedPaths.size === 0)
             return;
         const view = this._getCurrentView();
-        if (!view || typeof view.autoSaveOnReferencedChange !== 'function')
+        if (!view || typeof view.autoSaveOnReferencedChange !== "function")
             return;
         try {
             const ok = await view.autoSaveOnReferencedChange();
@@ -2860,19 +2953,19 @@ class PresetNameModal extends obsidian.Modal {
     }
     onOpen() {
         const { contentEl } = this;
-        contentEl.createEl('h3', { text: '新建预设' });
-        const input = contentEl.createEl('input');
-        input.type = 'text';
-        input.placeholder = '预设名称（仅允许字母、数字、_ 和 -）';
-        input.style.width = '100%';
-        input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
+        contentEl.createEl("h3", { text: "新建预设" });
+        const input = contentEl.createEl("input");
+        input.type = "text";
+        input.placeholder = "预设名称（仅允许字母、数字、_ 和 -）";
+        input.style.width = "100%";
+        input.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
                 e.preventDefault();
                 submit();
             }
         });
-        const submitBtn = contentEl.createEl('button', { text: '创建' });
-        submitBtn.addEventListener('click', submit);
+        const submitBtn = contentEl.createEl("button", { text: "创建" });
+        submitBtn.addEventListener("click", submit);
         const self = this;
         async function submit() {
             const name = input.value.trim();
@@ -2880,20 +2973,20 @@ class PresetNameModal extends obsidian.Modal {
             // @ts-ignore
             const view = leaves.length > 0 ? leaves[0].view : null;
             if (!name) {
-                if (view && typeof view.setStatus === 'function') {
-                    view.setStatus('名称不能为空', 'error', 3000);
+                if (view && typeof view.setStatus === "function") {
+                    view.setStatus("名称不能为空", "error", 3000);
                 }
                 else {
-                    new obsidian.Notice('名称不能为空');
+                    new obsidian.Notice("名称不能为空");
                 }
                 return;
             }
             if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
-                if (view && typeof view.setStatus === 'function') {
-                    view.setStatus('名称只能包含英文字母、数字、下划线和连字符', 'error', 3000);
+                if (view && typeof view.setStatus === "function") {
+                    view.setStatus("名称只能包含英文字母、数字、下划线和连字符", "error", 3000);
                 }
                 else {
-                    new obsidian.Notice('名称只能包含英文字母、数字、下划线和连字符');
+                    new obsidian.Notice("名称只能包含英文字母、数字、下划线和连字符");
                 }
                 return;
             }
@@ -2903,11 +2996,11 @@ class PresetNameModal extends obsidian.Modal {
             }
             catch (e) {
                 console.error(e);
-                if (view && typeof view.setStatus === 'function') {
-                    view.setStatus('创建预设时发生错误', 'error', 5000);
+                if (view && typeof view.setStatus === "function") {
+                    view.setStatus("创建预设时发生错误", "error", 5000);
                 }
                 else {
-                    new obsidian.Notice('创建预设时发生错误');
+                    new obsidian.Notice("创建预设时发生错误");
                 }
             }
         }

@@ -683,6 +683,7 @@ export default class PresetPanelView extends ItemView {
       this.currentPreset.name
     ) {
       const m: Record<string, string> = {};
+      const segMap: Record<string, any[]> = {};
       const rs = Array.isArray(this.currentPreset.rules)
         ? this.currentPreset.rules
         : [];
@@ -692,8 +693,12 @@ export default class PresetPanelView extends ItemView {
         m[id] = String(
           this._segmentsToRaw(r.contentSegments) ?? r.contentRaw ?? ""
         );
+        segMap[id] = r.contentSegments || [{ enabled: true, text: "" }];
       });
       this.plugin.setPresetSourceMap(this.currentPreset.name, m);
+      if (typeof this.plugin.setPresetSegmentsMap === "function") {
+        this.plugin.setPresetSegmentsMap(this.currentPreset.name, segMap);
+      }
     }
 
     const presetToSave = await this._buildPresetForSave(this.currentPreset);
@@ -1062,6 +1067,22 @@ export default class PresetPanelView extends ItemView {
             if (Object.prototype.hasOwnProperty.call(m, rid)) {
               delete m[rid];
               (this.plugin as any).setPresetSourceMap(presetName, m);
+            }
+          }
+          // Also clean up presetSegmentsStore
+          if (
+            presetName &&
+            rid &&
+            typeof (this.plugin as any).getPresetSegmentsMap === "function" &&
+            typeof (this.plugin as any).setPresetSegmentsMap === "function"
+          ) {
+            const segMap: Record<string, any[]> = Object.assign(
+              {},
+              (this.plugin as any).getPresetSegmentsMap(presetName) || {}
+            );
+            if (Object.prototype.hasOwnProperty.call(segMap, rid)) {
+              delete segMap[rid];
+              (this.plugin as any).setPresetSegmentsMap(presetName, segMap);
             }
           }
         } catch (e) {}
@@ -1545,6 +1566,20 @@ export default class PresetPanelView extends ItemView {
       }
     })();
 
+    const localSegments: Record<string, any[]> = (() => {
+      try {
+        if (!this.currentPreset || !this.currentPreset.name) return {};
+        if (typeof (this.plugin as any).getPresetSegmentsMap !== "function")
+          return {};
+        return (
+          (this.plugin as any).getPresetSegmentsMap(this.currentPreset.name) ||
+          {}
+        );
+      } catch (e) {
+        return {};
+      }
+    })();
+
     const rules =
       this.currentPreset && Array.isArray(this.currentPreset.rules)
         ? this.currentPreset.rules
@@ -1592,9 +1627,14 @@ export default class PresetPanelView extends ItemView {
       }
       r.contentRaw = String(nextSource[rid] ?? serverContent);
       delete r.content.raw;
-      // 新增：迁移到 contentSegments 模型
+      // 新增：迁移到 contentSegments 模型（优先从本地存储恢复）
       if (!Array.isArray(r.contentSegments) || r.contentSegments.length === 0) {
-        r.contentSegments = [{ enabled: true, text: r.contentRaw || "" }];
+        const stored = rid ? localSegments[rid] : null;
+        if (Array.isArray(stored) && stored.length > 0) {
+          r.contentSegments = stored;
+        } else {
+          r.contentSegments = [{ enabled: true, text: r.contentRaw || "" }];
+        }
       }
     }
 
@@ -1780,6 +1820,8 @@ export default class PresetPanelView extends ItemView {
         if (!r) continue;
         delete r.collapsed;
         delete r.height;
+        delete r.contentSegments;
+        delete r._activeSegIdx;
         if (r.content && typeof r.content === "object") {
           delete r.content.raw;
         }
@@ -1809,11 +1851,16 @@ export default class PresetPanelView extends ItemView {
       if (!r) continue;
       delete r.collapsed;
       delete r.height;
-      if (!r.content || typeof r.content !== "object") continue;
+      delete r._activeSegIdx;
+      if (!r.content || typeof r.content !== "object") {
+        delete r.contentSegments;
+        continue;
+      }
       // 使用启用段的文本（过滤掉禁用的段）
       const raw =
         this._enabledSegmentsText(r.contentSegments) ||
         String(r.contentRaw ?? r.content.content ?? "");
+      delete r.contentSegments;
       r.contentRaw = raw;
       delete r.content.raw;
       if (raw.indexOf("[[") < 0) {
