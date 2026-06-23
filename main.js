@@ -1431,7 +1431,34 @@ class PresetPanelView extends obsidian.ItemView {
                 const msg = "服务器保存结果与本地展开内容不一致: " + diffs.slice(0, 3).join(", ");
                 this.setStatus(msg, "warning", 5000);
             }
+            // 保存当前规则的折叠状态，保存后恢复以保持 UI 一致
+            const collapsedState = new Map();
+            if (this.currentPreset && Array.isArray(this.currentPreset.rules)) {
+                for (const r of this.currentPreset.rules) {
+                    if (r.id != null) {
+                        collapsedState.set(String(r.id), !!r.collapsed);
+                    }
+                }
+            }
             await this.loadIntoEditor(fresh);
+            // 恢复折叠状态
+            if (collapsedState.size > 0 &&
+                this.currentPreset &&
+                Array.isArray(this.currentPreset.rules)) {
+                let changed = false;
+                for (const r of this.currentPreset.rules) {
+                    if (r.id && collapsedState.has(String(r.id))) {
+                        const prev = collapsedState.get(String(r.id));
+                        if (r.collapsed !== prev) {
+                            r.collapsed = prev;
+                            changed = true;
+                        }
+                    }
+                }
+                if (changed) {
+                    this.renderRules();
+                }
+            }
             await this.refreshPresets();
             if (this.presetSelect) {
                 try {
