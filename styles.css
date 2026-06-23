@@ -273,32 +273,140 @@
   margin-top: 2px;
 }
 
-/* 内容段容器 */
-.segments-container {
+/* 内容段标签页容器 */
+.segments-tab-container {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 0;
   width: 100%;
 }
 
-/* 内容段行 */
-.segment-row {
+/* 标签栏 — 底部带一条连接线，让标签和编辑区连成一体 */
+.segments-tab-bar {
   display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  width: 100%;
+  align-items: flex-end;
+  gap: 2px;
+  flex-wrap: wrap;
+  padding: 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+  min-height: 28px;
 }
 
-/* 段勾选框 */
-.segment-checkbox {
+/* 标签栏内所有按钮重置，防止 Obsidian 默认按钮样式干扰 */
+.segments-tab-bar button {
+  background: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+/* [+] 添加段按钮 — 与 × 统一字号、对齐方式、颜色 */
+.add-segment-tab-btn {
   flex-shrink: 0;
-  margin-top: 20px; /* 与 textarea 第一行文字对齐 */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 4px;
+  font-size: 0.95em;
+  line-height: 1;
   cursor: pointer;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  outline: none;
+  opacity: 0.5;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+.add-segment-tab-btn:hover {
+  opacity: 1;
+  color: var(--text-accent);
+}
+.add-segment-tab-btn:active,
+.add-segment-tab-btn:focus {
+  outline: none;
+}
+
+/* 每个标签 — 统一高度，类似浏览器标签 */
+.segment-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  margin-bottom: -1px; /* 让标签底边与 tab-bar 底边重叠 */
+  border: 1px solid var(--background-modifier-border);
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  background: var(--background-primary);
+  cursor: default;
+  font-size: 0.85em;
+  white-space: nowrap;
+  user-select: none;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.segment-tab:not(.active):hover {
+  background: var(--background-modifier-hover);
+}
+/* 活跃标签 — 与编辑区背景统一，底部无边框形成无缝连接 */
+.segment-tab.active {
+  background: var(--background-secondary);
+  border-bottom: 1px solid var(--background-secondary);
+  font-weight: 600;
+  color: var(--text-normal);
+  z-index: 1;
+}
+
+/* 标签名 */
+.segment-tab-label {
+  cursor: pointer;
+  padding: 0 2px;
+  color: inherit;
+}
+
+/* 标签内勾选框 */
+.segment-tab-checkbox {
+  flex-shrink: 0;
+  cursor: pointer;
+  margin: 0;
+  width: 12px;
+  height: 12px;
+}
+
+/* 标签内删除按钮 — 与 [+] 统一字号、对齐方式、默认透明度 */
+.segment-tab-delete {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 3px;
+  font-size: 0.95em;
+  line-height: 1;
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  outline: none;
+  opacity: 0.5;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+.segment-tab:hover .segment-tab-delete {
+  opacity: 0.8;
+}
+.segment-tab-delete:hover {
+  opacity: 1;
+  color: var(--text-error);
+}
+
+/* 段编辑区 */
+.segment-editor-area {
+  width: 100%;
 }
 
 /* 段文本域 */
 .segment-textarea {
-  flex: 1;
+  width: 100%;
   min-width: 0;
   padding: 4px;
   resize: vertical;
@@ -307,40 +415,5 @@
   border: 1px solid var(--background-modifier-border);
   border-radius: 3px;
   background-color: var(--background-primary);
-}
-
-/* 段删除按钮 */
-.segment-delete-btn {
-  flex-shrink: 0;
-  padding: 2px 8px;
-  line-height: 1;
-  font-size: 1.1em;
-  color: var(--text-error);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 3px;
-  cursor: pointer;
-  margin-top: 16px;
-}
-.segment-delete-btn:hover {
-  background: var(--background-modifier-hover);
-  border-color: var(--background-modifier-border);
-}
-
-/* 添加内容段按钮 */
-.add-segment-btn {
-  width: 100%;
-  padding: 4px 8px;
-  line-height: 1;
-  font-size: 0.9em;
-  text-align: center;
-  cursor: pointer;
-  border: 1px dashed var(--background-modifier-border);
-  border-radius: 3px;
-  background: transparent;
-  color: var(--text-muted);
-}
-.add-segment-btn:hover {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
+  box-sizing: border-box;
 }

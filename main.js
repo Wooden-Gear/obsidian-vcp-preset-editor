@@ -1599,6 +1599,7 @@ class PresetPanelView extends obsidian.ItemView {
         if (!this.currentPreset || !Array.isArray(this.currentPreset.rules))
             return;
         this.currentPreset.rules.forEach((rule, idx) => {
+            var _a;
             // 确保规则有 collapsed 状态
             if (rule.collapsed === undefined) {
                 rule.collapsed = true;
@@ -1824,26 +1825,48 @@ class PresetPanelView extends obsidian.ItemView {
                 this.editMode = this.editMode === "source" ? "preview" : "source";
                 this.renderRules(rule.id);
             });
-            // --- 内容段列表（源码模式）---
-            const segmentsContainer = body.createDiv({
-                cls: "segments-container",
+            // --- 内容段标签页（源码模式）---
+            const segTabContainer = body.createDiv({
+                cls: "segments-tab-container",
             });
             if (this.editMode !== "source")
-                segmentsContainer.style.display = "none";
+                segTabContainer.style.display = "none";
             // 确保 rule.contentSegments 存在
             const segList = this._getRuleSegments(rule);
+            // 确保有选中索引
+            if (rule._activeSegIdx == null || rule._activeSegIdx >= segList.length) {
+                rule._activeSegIdx = 0;
+            }
+            // 标签栏
+            const tabBar = segTabContainer.createDiv({
+                cls: "segments-tab-bar",
+            });
+            // 每个段的标签
             segList.forEach((seg, segIdx) => {
-                var _a;
-                const segRow = segmentsContainer.createDiv({ cls: "segment-row" });
-                segRow.dataset.segmentIndex = String(segIdx);
+                const isActive = segIdx === rule._activeSegIdx;
+                const tab = tabBar.createDiv({
+                    cls: `segment-tab${isActive ? " active" : ""}`,
+                });
+                tab.dataset.segmentIndex = String(segIdx);
+                // 标签名（点击切换）
+                const tabLabel = tab.createEl("span", {
+                    cls: "segment-tab-label",
+                    text: `内容段${segIdx + 1}`,
+                });
+                tabLabel.addEventListener("click", () => {
+                    rule._activeSegIdx = segIdx;
+                    this.renderRules(rule.id);
+                });
                 // 启用/禁用勾选框
-                const segCheckbox = segRow.createEl("input");
-                segCheckbox.type = "checkbox";
-                segCheckbox.checked = !!seg.enabled;
-                segCheckbox.classList.add("segment-checkbox");
-                segCheckbox.addEventListener("change", () => {
-                    seg.enabled = segCheckbox.checked;
-                    // 更新阅览区域的显示
+                const tabChk = tab.createEl("input");
+                tabChk.type = "checkbox";
+                tabChk.checked = !!seg.enabled;
+                tabChk.classList.add("segment-tab-checkbox");
+                tabChk.title = seg.enabled ? "已启用" : "已禁用";
+                tabChk.addEventListener("change", (e) => {
+                    e.stopPropagation();
+                    seg.enabled = tabChk.checked;
+                    // 更新阅览区
                     const viewArea = card.querySelector("textarea.rule-content-view");
                     if (viewArea) {
                         const allSegs = this._getRuleSegments(rule);
@@ -1851,57 +1874,22 @@ class PresetPanelView extends obsidian.ItemView {
                     }
                     this.maybeAutoSave();
                 });
-                segCheckbox.addEventListener("focus", () => {
-                    this.editingElements.add(segCheckbox);
-                });
-                segCheckbox.addEventListener("blur", () => {
-                    this.editingElements.delete(segCheckbox);
-                });
-                // 内容文本域
-                const segTextarea = segRow.createEl("textarea");
-                segTextarea.classList.add("segment-textarea");
-                segTextarea.value = String((_a = seg.text) !== null && _a !== void 0 ? _a : "");
-                segTextarea.placeholder = `内容段 ${segIdx + 1}`;
-                segTextarea.style.height = "60px";
-                segTextarea.addEventListener("input", () => {
-                    seg.text = segTextarea.value;
-                    // 同步回 contentSegments 数组
-                    if (Array.isArray(rule.contentSegments) &&
-                        rule.contentSegments[segIdx]) {
-                        rule.contentSegments[segIdx].text = segTextarea.value;
-                    }
-                    // 更新阅览区域的显示
-                    const viewArea = card.querySelector("textarea.rule-content-view");
-                    if (viewArea) {
-                        const allSegs = this._getRuleSegments(rule);
-                        viewArea.value = this._enabledSegmentsText(allSegs);
-                    }
-                    // Removed maybeAutoSave() to prevent frequent triggers during typing
-                });
-                segTextarea.addEventListener("focus", () => {
-                    this.editingElements.add(segTextarea);
-                });
-                segTextarea.addEventListener("blur", () => {
-                    this.editingElements.delete(segTextarea);
-                });
-                // 为每段都绑定 WikiLinkTextareaSuggest
-                try {
-                    new WikiLinkTextareaSuggest(this.app, segTextarea);
-                }
-                catch (e) { }
-                // 删除段按钮
-                const segDeleteBtn = segRow.createEl("button", {
-                    cls: "segment-delete-btn",
+                // 删除按钮
+                const tabDel = tab.createEl("button", {
+                    cls: "segment-tab-delete",
                     text: "×",
                 });
-                segDeleteBtn.title = "删除此内容段";
-                segDeleteBtn.addEventListener("click", () => {
+                tabDel.title = "删除此内容段";
+                tabDel.addEventListener("click", (e) => {
+                    e.stopPropagation();
                     if (window.confirm(`确定删除内容段 ${segIdx + 1} 吗？`)) {
                         if (Array.isArray(rule.contentSegments)) {
                             rule.contentSegments.splice(segIdx, 1);
-                            // 确保至少保留一个段
                             if (rule.contentSegments.length === 0) {
                                 rule.contentSegments.push({ enabled: true, text: "" });
+                            }
+                            if (rule._activeSegIdx >= rule.contentSegments.length) {
+                                rule._activeSegIdx = rule.contentSegments.length - 1;
                             }
                             this.renderRules(rule.id);
                             this.maybeAutoSave();
@@ -1909,18 +1897,54 @@ class PresetPanelView extends obsidian.ItemView {
                     }
                 });
             });
-            // 添加段按钮
-            const addSegBtn = segmentsContainer.createEl("button", {
-                cls: "add-segment-btn",
-                text: "+ 添加内容段",
+            // [+] 添加段按钮（放在所有标签后面）
+            const addSegBtn = tabBar.createEl("button", {
+                cls: "add-segment-tab-btn",
+                text: "+",
             });
+            addSegBtn.title = "添加内容段";
             addSegBtn.addEventListener("click", () => {
                 if (!Array.isArray(rule.contentSegments)) {
                     rule.contentSegments = this._getRuleSegments(rule);
                 }
                 rule.contentSegments.push({ enabled: true, text: "" });
+                rule._activeSegIdx = rule.contentSegments.length - 1;
                 this.renderRules(rule.id);
             });
+            // 当前选中段的内容编辑区
+            const activeSeg = segList[rule._activeSegIdx] || segList[0];
+            const activeIdx = rule._activeSegIdx;
+            const editorArea = segTabContainer.createDiv({
+                cls: "segment-editor-area",
+            });
+            const segTextarea = editorArea.createEl("textarea");
+            segTextarea.classList.add("segment-textarea");
+            segTextarea.value = String(activeSeg ? (_a = activeSeg.text) !== null && _a !== void 0 ? _a : "" : "");
+            segTextarea.placeholder = activeSeg ? `内容段 ${activeIdx + 1}` : "";
+            segTextarea.style.height = rule.height || "180px";
+            segTextarea.addEventListener("input", () => {
+                if (Array.isArray(rule.contentSegments) &&
+                    rule.contentSegments[activeIdx]) {
+                    rule.contentSegments[activeIdx].text = segTextarea.value;
+                }
+                // 更新阅览区
+                const viewArea = card.querySelector("textarea.rule-content-view");
+                if (viewArea) {
+                    const allSegs = this._getRuleSegments(rule);
+                    viewArea.value = this._enabledSegmentsText(allSegs);
+                }
+                // Removed maybeAutoSave()
+            });
+            segTextarea.addEventListener("focus", () => {
+                this.editingElements.add(segTextarea);
+            });
+            segTextarea.addEventListener("blur", () => {
+                this.editingElements.delete(segTextarea);
+            });
+            try {
+                new WikiLinkTextareaSuggest(this.app, segTextarea);
+            }
+            catch (e) { }
             // --- 阅览模式（只显示启用段的合并文本）---
             const viewRow = body.createDiv({ cls: "form-row" });
             if (this.editMode !== "preview")
@@ -2018,19 +2042,23 @@ class PresetPanelView extends obsidian.ItemView {
                         (rule.content && rule.content.role) ||
                         "system";
             }
-            // 从内容段 textarea 同步到 contentSegments 和 contentRaw
-            const segmentTextareas = body.querySelectorAll("textarea.segment-textarea");
-            const segCheckboxes = body.querySelectorAll("input.segment-checkbox");
-            if (segmentTextareas.length > 0) {
+            // 从内容段标签页同步到 contentSegments 和 contentRaw
+            const activeTextarea = body.querySelector("textarea.segment-textarea");
+            const tabCheckboxes = body.querySelectorAll("input.segment-tab-checkbox");
+            if (tabCheckboxes.length > 0) {
                 if (!Array.isArray(rule.contentSegments)) {
                     rule.contentSegments = this._getRuleSegments(rule);
                 }
+                // 同步选中段的内容
+                if (activeTextarea &&
+                    rule._activeSegIdx != null &&
+                    rule.contentSegments[rule._activeSegIdx]) {
+                    rule.contentSegments[rule._activeSegIdx].text = activeTextarea.value;
+                }
+                // 同步所有段的启用状态
                 rule.contentSegments.forEach((seg, i) => {
-                    if (segmentTextareas[i]) {
-                        seg.text = segmentTextareas[i].value;
-                    }
-                    if (segCheckboxes[i]) {
-                        seg.enabled = segCheckboxes[i].checked;
+                    if (tabCheckboxes[i]) {
+                        seg.enabled = tabCheckboxes[i].checked;
                     }
                 });
                 // 更新 contentRaw（所有段的拼接）
