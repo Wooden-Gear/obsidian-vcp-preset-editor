@@ -1988,19 +1988,43 @@ class PresetPanelView extends obsidian.ItemView {
                 new WikiLinkTextareaSuggest(this.app, segTextarea);
             }
             catch (e) { }
-            // --- 阅览模式（只显示启用段的合并文本）---
+            // --- 阅览模式（展开 Wiki 引用显示实际内容）---
             const viewRow = body.createDiv({ cls: "form-row" });
             if (this.editMode !== "preview")
                 viewRow.style.display = "none";
             const viewArea = viewRow.createEl("textarea");
             viewArea.classList.add("rule-content-view");
-            // 预览只显示启用段的合并文本
             const allSegs = this._getRuleSegments(rule);
-            viewArea.value = this._enabledSegmentsText(allSegs);
+            const rawPreviewText = this._enabledSegmentsText(allSegs);
+            viewArea.value = rawPreviewText;
             viewArea.placeholder = "阅览（服务器，仅启用段）";
             viewArea.style.width = "100%";
             viewArea.style.height = rule.height || "180px";
             viewArea.readOnly = true;
+            // 在阅读模式下异步展开 Wiki 引用
+            if (this.editMode === "preview" && rawPreviewText.indexOf("[[") >= 0) {
+                const sourcePath = (() => {
+                    var _a, _b, _c;
+                    try {
+                        const f = (_c = (_b = (_a = this.app) === null || _a === void 0 ? void 0 : _a.workspace) === null || _b === void 0 ? void 0 : _b.getActiveFile) === null || _c === void 0 ? void 0 : _c.call(_b);
+                        return f && f.path ? String(f.path) : "";
+                    }
+                    catch (e) {
+                        return "";
+                    }
+                })();
+                const memo = new Map();
+                this._expandRawContent(rawPreviewText, memo, sourcePath)
+                    .then((expanded) => {
+                    // 只在仍然处于阅读模式时才更新
+                    if (this.editMode === "preview") {
+                        viewArea.value = expanded;
+                    }
+                })
+                    .catch(() => {
+                    // 展开失败则保留原始引用文本
+                });
+            }
         });
     }
     // synchronize DOM inputs back to this.currentPreset before validation/saving
@@ -2245,10 +2269,26 @@ class PresetPanelView extends obsidian.ItemView {
                 : "";
             const localHasRefs = localRaw !== "" && extractWikiRefs(localRaw).length > 0;
             const serverContent = String((_b = (r.content && r.content.content)) !== null && _b !== void 0 ? _b : "");
-            if (localHasRefs) {
-                const expandedLocal = await this._expandRawContent(localRaw, memo, sourcePath);
+            // 对比时只使用启用段的文本（与 _buildPresetForSave 发给服务器的内容一致），
+            // 避免禁用段的内容导致误报冲突
+            let compareRaw = localRaw;
+            if (rid) {
+                const storedSegs = localSegments[rid];
+                if (Array.isArray(storedSegs) && storedSegs.length > 0) {
+                    const enabledText = this._enabledSegmentsText(storedSegs);
+                    if (enabledText) {
+                        compareRaw = enabledText;
+                    }
+                }
+            }
+            const compareHasRefs = compareRaw !== "" && extractWikiRefs(compareRaw).length > 0;
+            if (compareHasRefs) {
+                const expandedLocal = await this._expandRawContent(compareRaw, memo, sourcePath);
                 if (expandedLocal !== serverContent)
                     conflictRuleIds.push(rid);
+            }
+            // 始终存储完整原文（含禁用段）到本地缓存
+            if (localHasRefs) {
                 nextSource[rid] = localRaw;
             }
             else {

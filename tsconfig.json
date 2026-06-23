@@ -4,6 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "Node",
     "lib": ["ES2019", "DOM"],
+    "ignoreDeprecations": "6.0",
     "declaration": false,
     "outDir": "dist",
     "rootDir": "src",
