@@ -1018,17 +1018,26 @@ class PresetPanelView extends obsidian.ItemView {
                     }
                     return;
                 }
-                try {
-                    const auth = this.plugin._buildAuth();
-                    const preset = await getPreset(this.plugin.settings.baseUrl, name, auth);
-                    this.loadIntoEditor(preset);
+                // Load from presetStore first (contains all fields, including user edits),
+                // then fall back to server if not cached.
+                const cached = typeof this.plugin.getPresetData === "function"
+                    ? this.plugin.getPresetData(name)
+                    : null;
+                if (cached) {
+                    this.loadIntoEditor(cached);
                 }
-                catch (err) {
-                    console.error(err);
-                    this.setStatus("加载预设失败: " +
-                        (err && err.message
-                            ? err.message
-                            : String(err)), "error", 5000);
+                else {
+                    try {
+                        const auth = this.plugin._buildAuth();
+                        const preset = await getPreset(this.plugin.settings.baseUrl, name, auth);
+                        this.loadIntoEditor(preset);
+                    }
+                    catch (err) {
+                        this.setStatus("加载预设失败: " +
+                            (err && err.message
+                                ? err.message
+                                : String(err)), "error", 5000);
+                    }
                 }
             });
         }
@@ -1048,6 +1057,13 @@ class PresetPanelView extends obsidian.ItemView {
                 if (typeof this.plugin.deletePresetSource === "function") {
                     this.plugin.deletePresetSource(name);
                 }
+                // Also remove from local presetData cache.
+                try {
+                    if (typeof this.plugin.deletePresetData === "function") {
+                        this.plugin.deletePresetData(name);
+                    }
+                }
+                catch (e) { }
                 this.setStatus(`预设 ${name} 已删除`, "success", 3000);
                 this.currentPreset = null;
                 this.lastSavedPreset = null;
@@ -1166,9 +1182,32 @@ class PresetPanelView extends obsidian.ItemView {
             return;
         }
         this.setLoading(true);
+        const prefix = String(baseUrl || "") + "::";
+        let names = [];
+        let serverAvailable = false;
+        let auth = null;
+        // Step 1: Try to get preset list from server; fall back to local cache
         try {
-            const auth = this.plugin._buildAuth();
-            let names = await listPresets(baseUrl, auth);
+            auth = this.plugin._buildAuth();
+            names = await listPresets(baseUrl, auth);
+            serverAvailable = true;
+        }
+        catch (err) {
+            console.warn("[VCP] Server unavailable, falling back to local cache", err);
+            const cachedKeys = typeof this.plugin.getAllPresetDataKeys === "function"
+                ? this.plugin.getAllPresetDataKeys()
+                : [];
+            names = cachedKeys
+                .filter((k) => typeof k === "string" && k.startsWith(prefix))
+                .map((k) => k.slice(prefix.length));
+            if (names.length === 0) {
+                this.setStatus("服务器不可用且本地无缓存数据", "error", 5000);
+                this.setLoading(false);
+                return;
+            }
+            this.setStatus("服务器不可用，已加载本地缓存", "info", 4000);
+        }
+        try {
             // --- Filter out excluded presets from settings ---
             const excludedRaw = this.plugin.settings.excludedPresets || "";
             const excludedSet = new Set(excludedRaw
@@ -1178,16 +1217,24 @@ class PresetPanelView extends obsidian.ItemView {
             if (excludedSet.size > 0 && Array.isArray(names)) {
                 names = names.filter((name) => !excludedSet.has(name));
             }
+            // Compute cached preset names early, so missingLocal can skip presets that exist in presetStore.
+            const cachedKeys = typeof this.plugin.getAllPresetDataKeys === "function"
+                ? this.plugin.getAllPresetDataKeys()
+                : [];
+            const cachedNames = cachedKeys
+                .filter((k) => typeof k === "string" && k.startsWith(prefix))
+                .map((k) => k.slice(prefix.length));
             const localKeys = typeof this.plugin.getPresetSourceKeys === "function"
                 ? this.plugin.getPresetSourceKeys()
                 : [];
-            const prefix = String(baseUrl || "") + "::";
             const localNames = localKeys
                 .filter((k) => typeof k === "string" && k.startsWith(prefix))
                 .map((k) => k.slice(prefix.length));
+            const allNames = Array.from(new Set([...names, ...localNames]));
             const serverSet = new Set(names || []);
-            const missingLocal = localNames.filter((n) => n && !serverSet.has(n));
-            if (missingLocal.length > 0) {
+            // Skip missingLocal for presets that also exist in presetStore (let missingCached handle them with full data).
+            const missingLocal = localNames.filter((n) => n && !serverSet.has(n) && !cachedNames.includes(n));
+            if (serverAvailable && missingLocal.length > 0) {
                 for (const missingName of missingLocal) {
                     if (excludedSet.has(missingName))
                         continue;
@@ -1227,6 +1274,13 @@ class PresetPanelView extends obsidian.ItemView {
                         };
                         const presetToSave = await this._buildPresetForSave(draftPreset);
                         await savePreset(baseUrl, missingName, presetToSave, auth);
+                        // Cache the newly created preset locally as well.
+                        try {
+                            if (typeof this.plugin.setPresetData === "function") {
+                                this.plugin.setPresetData(missingName, presetToSave);
+                            }
+                        }
+                        catch (e) { }
                         if (!serverSet.has(missingName)) {
                             names.push(missingName);
                             serverSet.add(missingName);
@@ -1236,6 +1290,36 @@ class PresetPanelView extends obsidian.ItemView {
                     catch (e) {
                         const msg = e && e.message ? e.message : String(e);
                         this.setStatus(`创建预设 ${missingName} 失败: ${msg}`, "error", 5000);
+                    }
+                }
+            }
+            // --- Restore missing presets from the full local cache (presetStore) ---
+            // (cachedKeys/cachedNames computed earlier above missingLocal)
+            const missingCached = cachedNames.filter((n) => n &&
+                !serverSet.has(n) &&
+                !excludedSet.has(n) &&
+                !missingLocal.includes(n));
+            if (serverAvailable && missingCached.length > 0) {
+                for (const missingName of missingCached) {
+                    const ok = window.confirm(`本地缓存包含预设 "${missingName}" 的完整数据，但服务器上不存在。是否恢复到服务器？`);
+                    if (!ok)
+                        continue;
+                    try {
+                        const cachedData = typeof this.plugin.getPresetData === "function"
+                            ? this.plugin.getPresetData(missingName)
+                            : null;
+                        if (!cachedData)
+                            continue;
+                        await savePreset(baseUrl, missingName, cachedData, auth);
+                        if (!serverSet.has(missingName)) {
+                            names.push(missingName);
+                            serverSet.add(missingName);
+                        }
+                        this.setStatus(`已从本地缓存恢复预设 ${missingName}`, "success", 3000);
+                    }
+                    catch (e) {
+                        const msg = e && e.message ? e.message : String(e);
+                        this.setStatus(`恢复预设 ${missingName} 失败: ${msg}`, "error", 5000);
                     }
                 }
             }
@@ -1277,8 +1361,22 @@ class PresetPanelView extends obsidian.ItemView {
                             JSON.stringify(this._normalizePresetForCompare(this.currentPreset)) ===
                                 JSON.stringify(this._normalizePresetForCompare(this.lastSavedPreset));
                         if (noLocalChanges) {
-                            const preset = await getPreset(this.plugin.settings.baseUrl, selectedName, auth);
-                            await this.loadIntoEditor(preset);
+                            // Load from presetStore first, then fall back to server.
+                            const cached = typeof this.plugin.getPresetData === "function"
+                                ? this.plugin.getPresetData(selectedName)
+                                : null;
+                            if (cached) {
+                                await this.loadIntoEditor(cached);
+                            }
+                            else {
+                                try {
+                                    const preset = await getPreset(this.plugin.settings.baseUrl, selectedName, auth);
+                                    await this.loadIntoEditor(preset);
+                                }
+                                catch (err) {
+                                    throw err;
+                                }
+                            }
                         }
                         else {
                             // Do not overwrite local unsaved changes; inform via status (no Notice)
@@ -1408,6 +1506,16 @@ class PresetPanelView extends obsidian.ItemView {
         const presetToSave = await this._buildPresetForSave(this.currentPreset);
         try {
             this._applyViewFromPreset(presetToSave);
+        }
+        catch (e) { }
+        // Cache the save payload locally immediately, so presetStore always has the latest data.
+        // This ensures that even if the re-fetch after save fails, the local cache is up-to-date.
+        try {
+            if (typeof this.plugin.setPresetData === "function" &&
+                this.currentPreset &&
+                this.currentPreset.name) {
+                this.plugin.setPresetData(this.currentPreset.name, presetToSave);
+            }
         }
         catch (e) { }
         const expandFailures = this._lastExpandFailures || [];
@@ -2382,6 +2490,15 @@ class PresetPanelView extends obsidian.ItemView {
             this.setStatus(msg, "warning", 8000);
         }
         this.lastSavedPreset = this.deepClone(this.currentPreset);
+        // Persist the full server preset data to local cache for offline management.
+        try {
+            if (typeof this.plugin.setPresetData === "function" &&
+                preset &&
+                preset.name) {
+                this.plugin.setPresetData(preset.name, preset);
+            }
+        }
+        catch (e) { }
         if (this.nameInput)
             this.nameInput.value = this.currentPreset.name || "";
         if (this.descInput)
@@ -2800,6 +2917,7 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
             settings: Object.assign({}, DEFAULT_SETTINGS, settingsFromDisk),
             presetRawStore: migratedPresetStore,
             presetSegmentsStore: raw.presetSegmentsStore || {},
+            presetStore: raw.presetStore || {},
         };
         this.settings = this._data.settings;
     }
@@ -2807,12 +2925,75 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
         var _a;
         return Object.keys(((_a = this._data) === null || _a === void 0 ? void 0 : _a.presetRawStore) || {});
     }
+    /**
+     * Get locally cached full preset data by name.
+     */
+    getPresetData(presetName) {
+        var _a;
+        try {
+            if (!this._data || !this._data.presetStore)
+                return null;
+            const key = this._presetKey(presetName);
+            return (_a = this._data.presetStore[key]) !== null && _a !== void 0 ? _a : null;
+        }
+        catch (e) {
+            return null;
+        }
+    }
+    /**
+     * Save full preset data to local cache.
+     */
+    setPresetData(presetName, data) {
+        try {
+            if (!this._data)
+                this._data = {
+                    settings: this.settings,
+                    presetRawStore: {},
+                    presetSegmentsStore: {},
+                    presetStore: {},
+                };
+            if (!this._data.presetStore)
+                this._data.presetStore = {};
+            const key = this._presetKey(presetName);
+            this._data.presetStore[key] = data;
+            this._schedulePersist();
+        }
+        catch (e) { }
+    }
+    /**
+     * Remove locally cached preset data by name.
+     */
+    deletePresetData(presetName) {
+        try {
+            if (!this._data || !this._data.presetStore)
+                return;
+            const key = this._presetKey(presetName);
+            if (Object.prototype.hasOwnProperty.call(this._data.presetStore, key)) {
+                delete this._data.presetStore[key];
+                this._schedulePersist();
+            }
+        }
+        catch (e) { }
+    }
+    /**
+     * Get all keys in the presetStore (for listing locally cached presets).
+     */
+    getAllPresetDataKeys() {
+        var _a;
+        try {
+            return Object.keys(((_a = this._data) === null || _a === void 0 ? void 0 : _a.presetStore) || {});
+        }
+        catch (e) {
+            return [];
+        }
+    }
     async saveSettings() {
         if (!this._data)
             this._data = {
                 settings: this.settings,
                 presetRawStore: {},
                 presetSegmentsStore: {},
+                presetStore: {},
             };
         this._data.settings = this.settings;
         await this.saveData(this._data);
@@ -2906,6 +3087,11 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
             if (this._data.presetSegmentsStore &&
                 this._data.presetSegmentsStore[key]) {
                 delete this._data.presetSegmentsStore[key];
+                this._schedulePersist();
+            }
+            if (this._data.presetStore &&
+                Object.prototype.hasOwnProperty.call(this._data.presetStore, key)) {
+                delete this._data.presetStore[key];
                 this._schedulePersist();
             }
         }

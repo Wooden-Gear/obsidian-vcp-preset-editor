@@ -269,24 +269,33 @@ export default class PresetPanelView extends ItemView {
           }
           return;
         }
-        try {
-          const auth: Auth = (this.plugin as any)._buildAuth();
-          const preset = await getPreset(
-            this.plugin.settings.baseUrl,
-            name,
-            auth
-          );
-          this.loadIntoEditor(preset);
-        } catch (err) {
-          console.error(err);
-          this.setStatus(
-            "加载预设失败: " +
-              (err && (err as any).message
-                ? (err as any).message
-                : String(err)),
-            "error",
-            5000
-          );
+        // Load from presetStore first (contains all fields, including user edits),
+        // then fall back to server if not cached.
+        const cached =
+          typeof (this.plugin as any).getPresetData === "function"
+            ? (this.plugin as any).getPresetData(name)
+            : null;
+        if (cached) {
+          this.loadIntoEditor(cached);
+        } else {
+          try {
+            const auth: Auth = (this.plugin as any)._buildAuth();
+            const preset = await getPreset(
+              this.plugin.settings.baseUrl,
+              name,
+              auth
+            );
+            this.loadIntoEditor(preset);
+          } catch (err) {
+            this.setStatus(
+              "加载预设失败: " +
+                (err && (err as any).message
+                  ? (err as any).message
+                  : String(err)),
+              "error",
+              5000
+            );
+          }
         }
       });
     }
@@ -310,6 +319,13 @@ export default class PresetPanelView extends ItemView {
         if (typeof this.plugin.deletePresetSource === "function") {
           this.plugin.deletePresetSource(name);
         }
+
+        // Also remove from local presetData cache.
+        try {
+          if (typeof (this.plugin as any).deletePresetData === "function") {
+            (this.plugin as any).deletePresetData(name);
+          }
+        } catch (e) {}
 
         this.setStatus(`预设 ${name} 已删除`, "success", 3000);
         this.currentPreset = null;
@@ -431,10 +447,38 @@ export default class PresetPanelView extends ItemView {
       return;
     }
     this.setLoading(true);
-    try {
-      const auth: Auth = (this.plugin as any)._buildAuth();
-      let names = await listPresets(baseUrl, auth);
 
+    const prefix = String(baseUrl || "") + "::";
+    let names: string[] = [];
+    let serverAvailable = false;
+    let auth: Auth | null = null;
+
+    // Step 1: Try to get preset list from server; fall back to local cache
+    try {
+      auth = (this.plugin as any)._buildAuth();
+      names = await listPresets(baseUrl, auth);
+      serverAvailable = true;
+    } catch (err) {
+      console.warn(
+        "[VCP] Server unavailable, falling back to local cache",
+        err
+      );
+      const cachedKeys =
+        typeof this.plugin.getAllPresetDataKeys === "function"
+          ? this.plugin.getAllPresetDataKeys()
+          : [];
+      names = cachedKeys
+        .filter((k: string) => typeof k === "string" && k.startsWith(prefix))
+        .map((k: string) => k.slice(prefix.length));
+      if (names.length === 0) {
+        this.setStatus("服务器不可用且本地无缓存数据", "error", 5000);
+        this.setLoading(false);
+        return;
+      }
+      this.setStatus("服务器不可用，已加载本地缓存", "info", 4000);
+    }
+
+    try {
       // --- Filter out excluded presets from settings ---
       const excludedRaw = this.plugin.settings.excludedPresets || "";
       const excludedSet = new Set(
@@ -447,20 +491,30 @@ export default class PresetPanelView extends ItemView {
         names = names.filter((name: string) => !excludedSet.has(name));
       }
 
+      // Compute cached preset names early, so missingLocal can skip presets that exist in presetStore.
+      const cachedKeys =
+        typeof this.plugin.getAllPresetDataKeys === "function"
+          ? this.plugin.getAllPresetDataKeys()
+          : [];
+      const cachedNames = cachedKeys
+        .filter((k: string) => typeof k === "string" && k.startsWith(prefix))
+        .map((k: string) => k.slice(prefix.length));
+
       const localKeys =
         typeof this.plugin.getPresetSourceKeys === "function"
           ? this.plugin.getPresetSourceKeys()
           : [];
-      const prefix = String(baseUrl || "") + "::";
       const localNames = localKeys
         .filter((k: string) => typeof k === "string" && k.startsWith(prefix))
         .map((k: string) => k.slice(prefix.length));
+      const allNames = Array.from(new Set([...names, ...localNames]));
       const serverSet = new Set(names || []);
+      // Skip missingLocal for presets that also exist in presetStore (let missingCached handle them with full data).
       const missingLocal = localNames.filter(
-        (n: string) => n && !serverSet.has(n)
+        (n: string) => n && !serverSet.has(n) && !cachedNames.includes(n)
       );
 
-      if (missingLocal.length > 0) {
+      if (serverAvailable && missingLocal.length > 0) {
         for (const missingName of missingLocal) {
           if (excludedSet.has(missingName)) continue;
           try {
@@ -502,6 +556,12 @@ export default class PresetPanelView extends ItemView {
             };
             const presetToSave = await this._buildPresetForSave(draftPreset);
             await savePreset(baseUrl, missingName, presetToSave, auth);
+            // Cache the newly created preset locally as well.
+            try {
+              if (typeof (this.plugin as any).setPresetData === "function") {
+                (this.plugin as any).setPresetData(missingName, presetToSave);
+              }
+            } catch (e) {}
             if (!serverSet.has(missingName)) {
               names.push(missingName);
               serverSet.add(missingName);
@@ -511,6 +571,48 @@ export default class PresetPanelView extends ItemView {
             const msg = e && e.message ? e.message : String(e);
             this.setStatus(
               `创建预设 ${missingName} 失败: ${msg}`,
+              "error",
+              5000
+            );
+          }
+        }
+      }
+
+      // --- Restore missing presets from the full local cache (presetStore) ---
+      // (cachedKeys/cachedNames computed earlier above missingLocal)
+      const missingCached = cachedNames.filter(
+        (n: string) =>
+          n &&
+          !serverSet.has(n) &&
+          !excludedSet.has(n) &&
+          !missingLocal.includes(n)
+      );
+      if (serverAvailable && missingCached.length > 0) {
+        for (const missingName of missingCached) {
+          const ok = (window as any).confirm(
+            `本地缓存包含预设 "${missingName}" 的完整数据，但服务器上不存在。是否恢复到服务器？`
+          );
+          if (!ok) continue;
+          try {
+            const cachedData =
+              typeof this.plugin.getPresetData === "function"
+                ? this.plugin.getPresetData(missingName)
+                : null;
+            if (!cachedData) continue;
+            await savePreset(baseUrl, missingName, cachedData, auth);
+            if (!serverSet.has(missingName)) {
+              names.push(missingName);
+              serverSet.add(missingName);
+            }
+            this.setStatus(
+              `已从本地缓存恢复预设 ${missingName}`,
+              "success",
+              3000
+            );
+          } catch (e: any) {
+            const msg = e && e.message ? e.message : String(e);
+            this.setStatus(
+              `恢复预设 ${missingName} 失败: ${msg}`,
               "error",
               5000
             );
@@ -561,12 +663,25 @@ export default class PresetPanelView extends ItemView {
                   this._normalizePresetForCompare(this.lastSavedPreset)
                 );
             if (noLocalChanges) {
-              const preset = await getPreset(
-                this.plugin.settings.baseUrl,
-                selectedName,
-                auth
-              );
-              await this.loadIntoEditor(preset);
+              // Load from presetStore first, then fall back to server.
+              const cached =
+                typeof (this.plugin as any).getPresetData === "function"
+                  ? (this.plugin as any).getPresetData(selectedName)
+                  : null;
+              if (cached) {
+                await this.loadIntoEditor(cached);
+              } else {
+                try {
+                  const preset = await getPreset(
+                    this.plugin.settings.baseUrl,
+                    selectedName,
+                    auth
+                  );
+                  await this.loadIntoEditor(preset);
+                } catch (err) {
+                  throw err;
+                }
+              }
             } else {
               // Do not overwrite local unsaved changes; inform via status (no Notice)
               const diffs = this._diffPresetContents(
@@ -704,6 +819,21 @@ export default class PresetPanelView extends ItemView {
     const presetToSave = await this._buildPresetForSave(this.currentPreset);
     try {
       this._applyViewFromPreset(presetToSave);
+    } catch (e) {}
+
+    // Cache the save payload locally immediately, so presetStore always has the latest data.
+    // This ensures that even if the re-fetch after save fails, the local cache is up-to-date.
+    try {
+      if (
+        typeof (this.plugin as any).setPresetData === "function" &&
+        this.currentPreset &&
+        this.currentPreset.name
+      ) {
+        (this.plugin as any).setPresetData(
+          this.currentPreset.name,
+          presetToSave
+        );
+      }
     } catch (e) {}
 
     const expandFailures = this._lastExpandFailures || [];
@@ -1761,6 +1891,18 @@ export default class PresetPanelView extends ItemView {
     }
 
     this.lastSavedPreset = this.deepClone(this.currentPreset);
+
+    // Persist the full server preset data to local cache for offline management.
+    try {
+      if (
+        typeof (this.plugin as any).setPresetData === "function" &&
+        preset &&
+        preset.name
+      ) {
+        (this.plugin as any).setPresetData(preset.name, preset);
+      }
+    } catch (e) {}
+
     if (this.nameInput) this.nameInput.value = this.currentPreset.name || "";
     if (this.descInput)
       this.descInput.value = this.currentPreset.description || "";

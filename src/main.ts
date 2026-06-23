@@ -241,6 +241,7 @@ export default class VCPTavernEditorPlugin extends Plugin {
       settings: Object.assign({}, DEFAULT_SETTINGS, settingsFromDisk),
       presetRawStore: migratedPresetStore,
       presetSegmentsStore: (raw as any).presetSegmentsStore || {},
+      presetStore: (raw as any).presetStore || {},
     };
     this.settings = this._data.settings;
   }
@@ -249,12 +250,70 @@ export default class VCPTavernEditorPlugin extends Plugin {
     return Object.keys(this._data?.presetRawStore || {});
   }
 
+  /**
+   * Get locally cached full preset data by name.
+   */
+  getPresetData(presetName: string): any | null {
+    try {
+      if (!this._data || !this._data.presetStore) return null;
+      const key = this._presetKey(presetName);
+      return this._data.presetStore[key] ?? null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /**
+   * Save full preset data to local cache.
+   */
+  setPresetData(presetName: string, data: any) {
+    try {
+      if (!this._data)
+        this._data = {
+          settings: this.settings,
+          presetRawStore: {},
+          presetSegmentsStore: {},
+          presetStore: {},
+        };
+      if (!this._data.presetStore) this._data.presetStore = {};
+      const key = this._presetKey(presetName);
+      this._data.presetStore[key] = data;
+      this._schedulePersist();
+    } catch (e) {}
+  }
+
+  /**
+   * Remove locally cached preset data by name.
+   */
+  deletePresetData(presetName: string) {
+    try {
+      if (!this._data || !this._data.presetStore) return;
+      const key = this._presetKey(presetName);
+      if (Object.prototype.hasOwnProperty.call(this._data.presetStore, key)) {
+        delete this._data.presetStore[key];
+        this._schedulePersist();
+      }
+    } catch (e) {}
+  }
+
+  /**
+   * Get all keys in the presetStore (for listing locally cached presets).
+   */
+  getAllPresetDataKeys(): string[] {
+    try {
+      return Object.keys(this._data?.presetStore || {});
+    } catch (e) {
+      return [];
+    }
+  }
+
   async saveSettings() {
     if (!this._data)
       this._data = {
         settings: this.settings,
         presetRawStore: {},
         presetSegmentsStore: {},
+        presetStore: {},
       };
     this._data.settings = this.settings;
     await this.saveData(this._data);
@@ -356,6 +415,13 @@ export default class VCPTavernEditorPlugin extends Plugin {
         this._data.presetSegmentsStore[key]
       ) {
         delete this._data.presetSegmentsStore[key];
+        this._schedulePersist();
+      }
+      if (
+        this._data.presetStore &&
+        Object.prototype.hasOwnProperty.call(this._data.presetStore, key)
+      ) {
+        delete this._data.presetStore[key];
         this._schedulePersist();
       }
     } catch (e) {}
