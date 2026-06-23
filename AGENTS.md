@@ -1,20 +1,24 @@
 # AGENTS.md
 
 ## Project Name
+
 VCP Preset Editor — an Obsidian plugin for managing VCPTavern presets in VCPToolBox.
 
 ## Overview
+
 This repository contains an Obsidian community plugin that connects to the VCPTavern admin API exposed by VCPToolBox. The plugin provides a settings page, authenticated network helpers, and a custom right-side panel for browsing, creating, editing, saving, and deleting presets.
 
 The current codebase is more than a minimal skeleton: it includes preset list loading, preset CRUD operations, autosave behavior, handling for local source snippets, and wiki-link expansion so preset content can reference Obsidian vault notes. The editor UI is implemented inside a custom `ItemView`, with supporting logic for suggestions, wiki reference parsing, and plugin settings persistence.
 
 ## Technology Stack
+
 - Language/Runtime: TypeScript targeting ES2019, compiled to JavaScript for the Obsidian runtime
 - Framework(s): Obsidian plugin API
 - Key Dependencies: `obsidian` API types/shims, network `fetch`, Obsidian `ItemView`, `Modal`, `PluginSettingTab`, `AbstractInputSuggest`
 - Build Tools: Rollup 3, `rollup-plugin-typescript2`, `@rollup/plugin-node-resolve`, `@rollup/plugin-commonjs`, TypeScript 4.9
 
 ## Project Structure
+
 ```text
 .
 ├── manifest.json              # Obsidian plugin manifest (id, name, version, entrypoint, CSS)
@@ -41,10 +45,12 @@ The current codebase is more than a minimal skeleton: it includes preset list lo
 ```
 
 ## Key Features
+
 - Connects to a VCPTavern backend via configurable Base URL and Basic/Bearer authentication
 - Lists, loads, creates, saves, and deletes presets through the `/admin_api/vcptavern/presets` endpoints
 - Provides a custom right-side editor panel inside Obsidian
 - Supports rule editing, reordering, collapsing/expanding, and per-rule source/preview modes
+- **Supports content segments within rules**: each rule can have multiple content blocks, each with its own enable/disable toggle, similar to rule-level toggling
 - Persists preset source snippets locally so wiki references can be expanded against vault content
 - Expands Obsidian wiki links such as `[[file]]`, `[[file#heading]]`, and `[[file#^blockId]]`
 - Offers textarea suggestions for wiki links and block references
@@ -53,17 +59,20 @@ The current codebase is more than a minimal skeleton: it includes preset list lo
 ## Getting Started
 
 ### Prerequisites
+
 - Node.js and npm
 - Obsidian desktop app
 - A VCPToolBox / VCPTavern backend server reachable from Obsidian
 
 ### Installation
+
 ```bash
 npm install
 npm run build
 ```
 
 ### Usage
+
 - Copy or link the plugin folder into your Obsidian vault at `.obsidian/plugins/vcp-preset-editor/`
 - Enable the plugin in Obsidian Community plugins
 - Open the command palette and use:
@@ -77,16 +86,19 @@ npm run build
 ## Development
 
 ### Available Scripts
+
 - `npm run build` — bundles `src/main.ts` into `main.js` using Rollup
 - `npm run dev` — runs Rollup in watch mode for iterative development
 
 ### Development Workflow
+
 1. Install dependencies with `npm install`
 2. Run `npm run dev` while editing TypeScript sources
 3. Run `npm run build` before packaging or copying into the vault
 4. Reload the plugin in Obsidian after rebuilding `main.js`
 
 ## Configuration
+
 - `manifest.json` defines the plugin metadata, runtime entrypoint, minimum Obsidian version, and CSS file
 - `package.json` defines the build scripts and dev dependencies
 - `tsconfig.json` configures TypeScript output to `dist/` during compilation, though Rollup writes the final runtime bundle to `main.js`
@@ -101,15 +113,18 @@ npm run build
   - `excludedPresets`
 
 ## Architecture
+
 The plugin uses a typical Obsidian plugin architecture with a single entrypoint class in `src/main.ts`. That class loads settings, registers the settings tab, registers a custom view, and exposes commands for opening the editor, refreshing presets, creating presets, saving, and toggling autosave.
 
-The editor view in `src/views/PresetPanelView.ts` owns most of the UI and workflow logic. It talks to the VCPTavern API helper layer, maintains a local editor model, synchronizes source text with rendered preview, validates presets before save, and manages autosave behavior. Supporting modules provide API access, wiki-link parsing/expansion, and textarea suggestions for Obsidian-style references.
+The editor view in `src/views/PresetPanelView.ts` owns most of the UI and workflow logic. It talks to the VCPTavern API helper layer, maintains a local editor model, synchronizes source text with rendered preview, validates presets before save, and manages autosave behavior. Each rule supports **content segments** — sub-blocks of injection content with individual enable/disable toggles, stored as `rule.contentSegments[]` with backward compatibility for legacy `contentRaw` string format. Supporting modules provide API access, wiki-link parsing/expansion, and textarea suggestions for Obsidian-style references.
 
 ## Contributing
+
 - Keep Obsidian API usage compatible with the declared minimum app version
 - Prefer updating the existing view and helper modules instead of introducing parallel editor flows
 - Run `npm run build` after changes to confirm the bundle still compiles
 - Update `README.md` and this file when the plugin workflow, settings, or architecture changes
 
 ## License
+
 No explicit license file was found in the repository. Check `package.json` and repository history before reusing or distributing the code.
