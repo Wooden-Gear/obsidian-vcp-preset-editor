@@ -151,13 +151,6 @@ export default class PresetPanelView extends ItemView {
       await this.plugin.saveSettings();
     });
 
-    // 新增：在“第一行（按钮行）和第二行（名称/描述行）之间”插入可条件显示的状态行
-    const statusRow: any = root.createDiv({ cls: "vcptavern-status-row" });
-    this.statusEl = statusRow.createDiv({ cls: "status" });
-    try {
-      this.statusEl.style.display = "none";
-    } catch (e) {}
-
     const right: any = root.createDiv({ cls: "vcptavern-right" });
     this.rightContainer = right;
     // make the right (main) container take full width and grow to fill available space
@@ -199,7 +192,14 @@ export default class PresetPanelView extends ItemView {
     // rules header
     const rulesHeader: any = this.editorEl.createDiv({ cls: "rules-header" });
     rulesHeader.createEl("h4", { text: "规则" });
-    this.addRuleBtn = rulesHeader.createEl("button", { text: "添加规则" });
+    const rulesHeaderActions: any = rulesHeader.createDiv({
+      cls: "rules-header-actions",
+    });
+    this.statusEl = rulesHeaderActions.createDiv({ cls: "status" });
+    try {
+      this.statusEl.style.display = "none";
+    } catch (e) {}
+    this.addRuleBtn = rulesHeaderActions.createEl("button", { text: "添加规则" });
 
     this.rulesContainer = this.editorEl.createDiv({ cls: "rules-container" });
 

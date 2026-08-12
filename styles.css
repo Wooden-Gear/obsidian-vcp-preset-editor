@@ -260,22 +260,35 @@
 .rule-card.collapsed .rule-card-body {
   display: none;
 }
-/* Status row: 可条件显示的状态行（位于按钮行与名称/描述行之间） */
-.vcptavern-status-row {
-  width: 100%;
+/* 规则标题栏：通知与“添加规则”按钮同行显示 */
+.rules-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
 }
-.vcptavern-status-row .status {
+
+.rules-header .status {
   display: none;
-  padding: 4px 6px;
+  min-width: 0;
+  padding: 0 2px;
   font-size: 0.9em;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.vcptavern-status-row .status.error {
+
+.rules-header .status.error {
   color: var(--danger);
 }
-.vcptavern-status-row .status.success {
+
+.rules-header .status.success {
   color: var(--interactive);
 }
-.vcptavern-status-row .status.warning {
+
+.rules-header .status.warning {
   color: var(--warning);
 }
 
