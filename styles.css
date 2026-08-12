@@ -276,20 +276,35 @@
 /* 内容段标签页容器 */
 .segments-tab-container {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   gap: 0;
   width: 100%;
 }
 
-/* 标签栏 — 底部带一条连接线，让标签和编辑区连成一体 */
+/* 标签栏 — 位于编辑区左侧，纵向排列并在标签较多时滚动 */
 .segments-tab-bar {
   display: flex;
-  align-items: flex-end;
+  flex: 0 0 128px;
+  flex-direction: column;
+  align-items: stretch;
   gap: 2px;
-  flex-wrap: wrap;
-  padding: 0;
-  border-bottom: 1px solid var(--background-modifier-border);
+  max-height: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 6px 0 0;
+  border-right: 1px solid var(--background-modifier-border);
   min-height: 28px;
+}
+
+.segments-tab-container > .form-row {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.segments-tab-container > .form-row textarea {
+  width: 100%;
 }
 
 /* 标签栏内所有按钮重置，防止 Obsidian 默认按钮样式干扰 */
@@ -305,7 +320,8 @@
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
+  width: 100%;
   height: 24px;
   padding: 0 4px;
   font-size: 0.95em;
@@ -327,17 +343,22 @@
   outline: none;
 }
 
-/* 每个标签 — 统一高度，类似浏览器标签 */
+/* 每个标签 — 左侧标签样式，名称保持横向书写 */
 .segment-tab {
   display: inline-flex;
+  flex: 0 0 auto;
+  flex-direction: row;
   align-items: center;
   gap: 4px;
+  width: 100%;
+  min-width: 0;
   height: 24px;
+  box-sizing: border-box;
   padding: 0 8px;
-  margin-bottom: -1px; /* 让标签底边与 tab-bar 底边重叠 */
+  margin-right: -1px;
   border: 1px solid var(--background-modifier-border);
-  border-bottom: none;
-  border-radius: 4px 4px 0 0;
+  border-right: none;
+  border-radius: 4px 0 0 4px;
   background: var(--background-primary);
   cursor: default;
   font-size: 0.85em;
@@ -345,36 +366,74 @@
   user-select: none;
   transition: background 0.15s ease, color 0.15s ease;
 }
+
+/* 内容段标签拖拽状态与插入位置反馈 */
+.segment-tab[draggable="true"] {
+  cursor: grab;
+}
+.segment-tab[draggable="true"]:active {
+  cursor: grabbing;
+}
+.segment-tab.segment-tab-dragging {
+  opacity: 0.45;
+}
+.segment-tab.segment-tab-drag-over {
+  background: var(--background-modifier-hover);
+  outline: 1px solid var(--interactive-accent);
+  outline-offset: -1px;
+}
+.segment-tab.segment-tab-drop-before::before,
+.segment-tab.segment-tab-drop-after::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--interactive-accent);
+  pointer-events: none;
+}
+.segment-tab.segment-tab-drop-before::before {
+  top: -2px;
+}
+.segment-tab.segment-tab-drop-after::after {
+  bottom: -2px;
+}
+.segment-tab.segment-tab-drop-before,
+.segment-tab.segment-tab-drop-after {
+  position: relative;
+}
 .segment-tab:not(.active):hover {
   background: var(--background-modifier-hover);
 }
-/* 活跃标签 — 与编辑区背景统一，底部无边框形成无缝连接 */
+/* 活跃标签 — 与编辑区背景统一，右侧无边框形成无缝连接 */
 .segment-tab.active {
   background: var(--background-secondary);
-  border-bottom: 1px solid var(--background-secondary);
+  border-right: 1px solid var(--background-secondary);
   font-weight: 600;
   color: var(--text-normal);
   z-index: 1;
 }
 
-/* 标签名（可双击编辑） */
+/* 标签内标题、勾选框和删除按钮保持横向排列 */
 .segment-tab-label {
+  order: 2;
+  flex: 1 1 auto;
+  min-width: 0;
   cursor: pointer;
   padding: 0 2px;
   color: inherit;
-  max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   border-bottom: 1px dashed transparent;
   transition: border-color 0.15s ease;
 }
-.segment-tab-label:hover {
-  border-bottom-color: var(--text-muted);
-}
 
 /* 标签名内联编辑器（双击后替换 span 的 input） */
 .segment-tab-label-editor {
+  flex: 1 1 auto;
+  min-width: 50px;
+  max-width: 100%;
   font-size: 0.85em;
   height: 20px;
   padding: 0 4px;
@@ -385,12 +444,11 @@
   color: var(--text-normal);
   outline: none;
   box-sizing: border-box;
-  min-width: 50px;
 }
 
-/* 标签内勾选框 */
+/* 标签内勾选框 — 显示在标签标题之前 */
 .segment-tab-checkbox {
-  flex-shrink: 0;
+  order: 1;
   cursor: pointer;
   margin: 0;
   width: 12px;
@@ -399,7 +457,7 @@
 
 /* 标签内删除按钮 — 与 [+] 统一字号、对齐方式、默认透明度 */
 .segment-tab-delete {
-  flex-shrink: 0;
+  order: 3;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -425,7 +483,8 @@
 
 /* 段编辑区 */
 .segment-editor-area {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
 }
 
 /* 段文本域 */

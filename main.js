@@ -1976,12 +1976,13 @@ class PresetPanelView extends obsidian.ItemView {
                 this.editMode = this.editMode === "source" ? "preview" : "source";
                 this.renderRules(rule.id);
             });
-            // --- 内容段标签页（源码模式）---
+            // --- 内容段标签页（源码/阅览模式）---
             const segTabContainer = body.createDiv({
                 cls: "segments-tab-container",
             });
-            if (this.editMode !== "source")
+            if (this.editMode !== "source" && this.editMode !== "preview") {
                 segTabContainer.style.display = "none";
+            }
             // 确保 rule.contentSegments 存在
             const segList = this._getRuleSegments(rule);
             // 确保有选中索引
@@ -1992,6 +1993,24 @@ class PresetPanelView extends obsidian.ItemView {
             const tabBar = segTabContainer.createDiv({
                 cls: "segments-tab-bar",
             });
+            let draggedSegment = null;
+            let draggedTab = null;
+            const clearSegmentDropFeedback = () => {
+                tabBar
+                    .querySelectorAll(".segment-tab-drag-over, .segment-tab-drop-before, .segment-tab-drop-after")
+                    .forEach((element) => {
+                    element.classList.remove("segment-tab-drag-over", "segment-tab-drop-before", "segment-tab-drop-after");
+                });
+            };
+            const clearSegmentDragFeedback = () => {
+                clearSegmentDropFeedback();
+                tabBar
+                    .querySelectorAll(".segment-tab-dragging")
+                    .forEach((element) => {
+                    element.classList.remove("segment-tab-dragging");
+                });
+            };
+            const isSegmentTabInteractiveTarget = (target) => target instanceof Element && !!target.closest("input, button");
             // 每个段的标签
             segList.forEach((seg, segIdx) => {
                 const isActive = segIdx === rule._activeSegIdx;
@@ -1999,6 +2018,75 @@ class PresetPanelView extends obsidian.ItemView {
                     cls: `segment-tab${isActive ? " active" : ""}`,
                 });
                 tab.dataset.segmentIndex = String(segIdx);
+                tab.draggable = true;
+                tab.addEventListener("dragstart", (event) => {
+                    if (isSegmentTabInteractiveTarget(event.target)) {
+                        event.preventDefault();
+                        return;
+                    }
+                    draggedSegment = seg;
+                    draggedTab = tab;
+                    tab.classList.add("segment-tab-dragging");
+                    if (event.dataTransfer) {
+                        event.dataTransfer.effectAllowed = "move";
+                        try {
+                            // Firefox requires a data payload before it starts a native drag.
+                            event.dataTransfer.setData("text/plain", String(segIdx));
+                        }
+                        catch (e) { }
+                    }
+                });
+                tab.addEventListener("dragover", (event) => {
+                    if (!draggedSegment || !draggedTab || draggedTab === tab)
+                        return;
+                    event.preventDefault();
+                    if (event.dataTransfer)
+                        event.dataTransfer.dropEffect = "move";
+                    const bounds = tab.getBoundingClientRect();
+                    const dropBefore = event.clientY < bounds.top + bounds.height / 2;
+                    clearSegmentDropFeedback();
+                    tab.classList.add("segment-tab-drag-over");
+                    tab.classList.toggle("segment-tab-drop-before", dropBefore);
+                    tab.classList.toggle("segment-tab-drop-after", !dropBefore);
+                });
+                tab.addEventListener("dragleave", (event) => {
+                    const relatedTarget = event.relatedTarget;
+                    if (relatedTarget instanceof Node && tab.contains(relatedTarget))
+                        return;
+                    tab.classList.remove("segment-tab-drag-over", "segment-tab-drop-before", "segment-tab-drop-after");
+                });
+                tab.addEventListener("drop", (event) => {
+                    event.preventDefault();
+                    if (!draggedSegment || !draggedTab || draggedTab === tab) {
+                        clearSegmentDragFeedback();
+                        return;
+                    }
+                    const sourceIndex = rule.contentSegments.indexOf(draggedSegment);
+                    const targetIndex = rule.contentSegments.indexOf(seg);
+                    const bounds = tab.getBoundingClientRect();
+                    const dropBefore = event.clientY < bounds.top + bounds.height / 2;
+                    const insertionIndex = targetIndex + (dropBefore ? 0 : 1);
+                    const adjustedIndex = insertionIndex > sourceIndex ? insertionIndex - 1 : insertionIndex;
+                    clearSegmentDragFeedback();
+                    draggedSegment = null;
+                    draggedTab = null;
+                    if (sourceIndex < 0 ||
+                        targetIndex < 0 ||
+                        sourceIndex === adjustedIndex) {
+                        return;
+                    }
+                    const activeSegBefore = rule.contentSegments[rule._activeSegIdx];
+                    const [movedSegment] = rule.contentSegments.splice(sourceIndex, 1);
+                    rule.contentSegments.splice(adjustedIndex, 0, movedSegment);
+                    rule._activeSegIdx = rule.contentSegments.indexOf(activeSegBefore);
+                    this.renderRules(rule.id);
+                    this.maybeAutoSave();
+                });
+                tab.addEventListener("dragend", () => {
+                    clearSegmentDragFeedback();
+                    draggedSegment = null;
+                    draggedTab = null;
+                });
                 // 标签名（显示自定义名称，双击编辑）
                 const tabLabel = tab.createEl("span", {
                     cls: "segment-tab-label",
@@ -2027,6 +2115,7 @@ class PresetPanelView extends obsidian.ItemView {
                     // Replace span with input for editing
                     const input = document.createElement("input");
                     input.type = "text";
+                    input.draggable = false;
                     input.className = "segment-tab-label-editor";
                     input.value = seg.name || "";
                     input.placeholder = `内容段${segIdx + 1}`;
@@ -2123,6 +2212,8 @@ class PresetPanelView extends obsidian.ItemView {
             const editorArea = segTabContainer.createDiv({
                 cls: "segment-editor-area",
             });
+            if (this.editMode !== "source")
+                editorArea.style.display = "none";
             const segTextarea = editorArea.createEl("textarea");
             segTextarea.classList.add("segment-textarea");
             segTextarea.value = String(activeSeg ? (_a = activeSeg.text) !== null && _a !== void 0 ? _a : "" : "");
@@ -2152,7 +2243,9 @@ class PresetPanelView extends obsidian.ItemView {
             }
             catch (e) { }
             // --- 阅览模式（展开 Wiki 引用显示实际内容）---
-            const viewRow = body.createDiv({ cls: "form-row" });
+            const viewRow = this.editMode === "preview"
+                ? segTabContainer.createDiv({ cls: "form-row" })
+                : body.createDiv({ cls: "form-row" });
             if (this.editMode !== "preview")
                 viewRow.style.display = "none";
             const viewArea = viewRow.createEl("textarea");
