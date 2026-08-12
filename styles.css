@@ -85,6 +85,34 @@
   margin-bottom: 4px; /* 确保间距一致 */
 }
 
+.rule-card.rule-card-dragging {
+  opacity: 0.5;
+}
+
+.rule-card.rule-card-drag-over {
+  background-color: var(--background-secondary);
+}
+
+.rule-card.rule-card-drop-before {
+  border-top: 3px solid var(--interactive-accent);
+}
+
+.rule-card.rule-card-drop-after {
+  border-bottom: 3px solid var(--interactive-accent);
+}
+
+.rule-drag-handle {
+  flex-shrink: 0;
+  padding: 2px 4px;
+  color: var(--text-muted);
+  cursor: grab;
+  user-select: none;
+}
+
+.rule-drag-handle:active {
+  cursor: grabbing;
+}
+
 .rule-card-header {
   display: flex;
   align-items: center;
@@ -123,6 +151,11 @@
   cursor: pointer;
   font-size: 1em;
   /* 不设置width，让按钮根据内容自适应 */
+}
+
+.rule-text-row input {
+  flex: 1;
+  min-width: 0;
 }
 
 .rule-card-body {

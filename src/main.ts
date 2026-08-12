@@ -241,6 +241,7 @@ export default class VCPTavernEditorPlugin extends Plugin {
       settings: Object.assign({}, DEFAULT_SETTINGS, settingsFromDisk),
       presetRawStore: migratedPresetStore,
       presetSegmentsStore: (raw as any).presetSegmentsStore || {},
+      presetRuleTextStore: (raw as any).presetRuleTextStore || {},
       presetStore: (raw as any).presetStore || {},
     };
     this.settings = this._data.settings;
@@ -273,6 +274,7 @@ export default class VCPTavernEditorPlugin extends Plugin {
           settings: this.settings,
           presetRawStore: {},
           presetSegmentsStore: {},
+          presetRuleTextStore: {},
           presetStore: {},
         };
       if (!this._data.presetStore) this._data.presetStore = {};
@@ -313,6 +315,7 @@ export default class VCPTavernEditorPlugin extends Plugin {
         settings: this.settings,
         presetRawStore: {},
         presetSegmentsStore: {},
+        presetRuleTextStore: {},
         presetStore: {},
       };
     this._data.settings = this.settings;
@@ -361,6 +364,7 @@ export default class VCPTavernEditorPlugin extends Plugin {
           settings: this.settings,
           presetRawStore: {},
           presetSegmentsStore: {},
+          presetRuleTextStore: {},
         };
       if (!this._data.presetRawStore) this._data.presetRawStore = {};
       const key = this._presetKey(presetName);
@@ -391,12 +395,50 @@ export default class VCPTavernEditorPlugin extends Plugin {
           settings: this.settings,
           presetRawStore: {},
           presetSegmentsStore: {},
+          presetRuleTextStore: {},
         };
       if (!this._data.presetSegmentsStore) this._data.presetSegmentsStore = {};
       const key = this._presetKey(presetName);
       this._data.presetSegmentsStore[key] = Object.assign(
         {},
         segmentsByRuleId || {}
+      );
+      this._schedulePersist();
+    } catch (e) {}
+  }
+
+  getPresetRuleTextMap(
+    presetName: string
+  ): Record<string, { top: string; bottom: string }> {
+    try {
+      if (!this._data || !this._data.presetRuleTextStore) return {};
+      const key = this._presetKey(presetName);
+      const value = this._data.presetRuleTextStore[key];
+      if (!value || typeof value !== "object") return {};
+      return value as Record<string, { top: string; bottom: string }>;
+    } catch (e) {
+      return {};
+    }
+  }
+
+  setPresetRuleTextMap(
+    presetName: string,
+    ruleTextByRuleId: Record<string, { top: string; bottom: string }>
+  ) {
+    try {
+      if (!this._data)
+        this._data = {
+          settings: this.settings,
+          presetRawStore: {},
+          presetSegmentsStore: {},
+          presetRuleTextStore: {},
+          presetStore: {},
+        };
+      if (!this._data.presetRuleTextStore) this._data.presetRuleTextStore = {};
+      const key = this._presetKey(presetName);
+      this._data.presetRuleTextStore[key] = Object.assign(
+        {},
+        ruleTextByRuleId || {}
       );
       this._schedulePersist();
     } catch (e) {}
@@ -415,6 +457,13 @@ export default class VCPTavernEditorPlugin extends Plugin {
         this._data.presetSegmentsStore[key]
       ) {
         delete this._data.presetSegmentsStore[key];
+        this._schedulePersist();
+      }
+      if (
+        this._data.presetRuleTextStore &&
+        this._data.presetRuleTextStore[key]
+      ) {
+        delete this._data.presetRuleTextStore[key];
         this._schedulePersist();
       }
       if (

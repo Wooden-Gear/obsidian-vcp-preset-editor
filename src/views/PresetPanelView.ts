@@ -365,6 +365,8 @@ export default class PresetPanelView extends ItemView {
         position: "before",
         target: "system",
         content: { role: "system", content: "" },
+        topText: "",
+        bottomText: "",
         collapsed: false, // 新规则默认展开
       };
       this.currentPreset.rules = this.currentPreset.rules || [];
@@ -764,7 +766,10 @@ export default class PresetPanelView extends ItemView {
           return { ok: false, message: `规则 ${i + 1} 的 depth 必须 >= 1` };
       }
       const segments = this._getRuleSegments(r);
-      const enabledText = this._enabledSegmentsText(segments);
+      const enabledText = this._applyRuleTextInsertions(
+        r,
+        this._enabledSegmentsText(segments)
+      );
       if (enabledText.trim() === "")
         return { ok: false, message: `规则 ${i + 1} 的 content 不能为空` };
       if (enabledText.length > 5000)
@@ -799,6 +804,7 @@ export default class PresetPanelView extends ItemView {
     ) {
       const m: Record<string, string> = {};
       const segMap: Record<string, any[]> = {};
+      const ruleTextMap: Record<string, { top: string; bottom: string }> = {};
       const rs = Array.isArray(this.currentPreset.rules)
         ? this.currentPreset.rules
         : [];
@@ -809,10 +815,17 @@ export default class PresetPanelView extends ItemView {
           this._segmentsToRaw(r.contentSegments) ?? r.contentRaw ?? ""
         );
         segMap[id] = r.contentSegments || [{ enabled: true, text: "" }];
+        ruleTextMap[id] = {
+          top: String(r.topText ?? ""),
+          bottom: String(r.bottomText ?? ""),
+        };
       });
       this.plugin.setPresetSourceMap(this.currentPreset.name, m);
       if (typeof this.plugin.setPresetSegmentsMap === "function") {
         this.plugin.setPresetSegmentsMap(this.currentPreset.name, segMap);
+      }
+      if (typeof this.plugin.setPresetRuleTextMap === "function") {
+        this.plugin.setPresetRuleTextMap(this.currentPreset.name, ruleTextMap);
       }
     }
 
@@ -955,7 +968,11 @@ export default class PresetPanelView extends ItemView {
     const hasIncompleteTmp = rules.some((r: any) => {
       if (!r || !r.id || !String(r.id).startsWith("rule-")) return false;
       const segments = this._getRuleSegments(r);
-      return this._enabledSegmentsText(segments).trim() === "";
+      const hasText = this._applyRuleTextInsertions(
+        r,
+        this._enabledSegmentsText(segments)
+      ).trim();
+      return hasText === "";
     });
     if (hasIncompleteTmp) {
       this.setStatus("存在未完成的临时规则，自动保存已暂停", "warning");
@@ -995,7 +1012,10 @@ export default class PresetPanelView extends ItemView {
     const seen = new Set<string>();
     for (const r of preset.rules) {
       const segments = this._getRuleSegments(r);
-      const raw = this._segmentsToRaw(segments);
+      const raw = this._applyRuleTextInsertions(
+        r,
+        this._segmentsToRaw(segments)
+      );
       if (raw.indexOf("[[") < 0) continue;
       const refs = extractWikiRefs(raw);
       if (refs.length === 0) continue;
@@ -1026,7 +1046,11 @@ export default class PresetPanelView extends ItemView {
     const hasIncompleteTmp = rules.some((r: any) => {
       if (!r || !r.id || !String(r.id).startsWith("rule-")) return false;
       const segments = this._getRuleSegments(r);
-      return this._enabledSegmentsText(segments).trim() === "";
+      const hasText = this._applyRuleTextInsertions(
+        r,
+        this._enabledSegmentsText(segments)
+      ).trim();
+      return hasText === "";
     });
     if (hasIncompleteTmp) {
       this.setStatus("存在未完成的临时规则，自动保存已暂停", "warning");
@@ -1059,6 +1083,31 @@ export default class PresetPanelView extends ItemView {
     this.editingElements.clear();
     this.rulesContainer.innerHTML = "";
     if (!this.currentPreset || !Array.isArray(this.currentPreset.rules)) return;
+
+    let draggedRule: any | null = null;
+    let draggedRuleCard: HTMLElement | null = null;
+    const clearRuleDropFeedback = () => {
+      this.rulesContainer
+        .querySelectorAll(
+          ".rule-card-drag-over, .rule-card-drop-before, .rule-card-drop-after"
+        )
+        .forEach((element: Element) => {
+          element.classList.remove(
+            "rule-card-drag-over",
+            "rule-card-drop-before",
+            "rule-card-drop-after"
+          );
+        });
+    };
+    const clearRuleDragFeedback = () => {
+      clearRuleDropFeedback();
+      this.rulesContainer
+        .querySelectorAll(".rule-card-dragging")
+        .forEach((element: Element) => {
+          element.classList.remove("rule-card-dragging");
+        });
+    };
+
     this.currentPreset.rules.forEach((rule: any, idx: number) => {
       // 确保规则有 collapsed 状态
       if (rule.collapsed === undefined) {
@@ -1077,6 +1126,85 @@ export default class PresetPanelView extends ItemView {
       }
 
       const header: any = card.createDiv({ cls: "rule-card-header" });
+      const dragHandle: any = header.createEl("span", {
+        cls: "rule-drag-handle",
+        text: "⠿",
+      });
+      dragHandle.title = "拖拽调整规则顺序";
+      dragHandle.draggable = true;
+      dragHandle.addEventListener("dragstart", (event: DragEvent) => {
+        draggedRule = rule;
+        draggedRuleCard = card;
+        card.classList.add("rule-card-dragging");
+        if (event.dataTransfer) {
+          event.dataTransfer.effectAllowed = "move";
+          try {
+            event.dataTransfer.setData("text/plain", String(rule.id || ""));
+          } catch (e) {}
+        }
+      });
+      dragHandle.addEventListener("dragend", () => {
+        clearRuleDragFeedback();
+        draggedRule = null;
+        draggedRuleCard = null;
+      });
+      card.addEventListener("dragover", (event: DragEvent) => {
+        if (!draggedRule || !draggedRuleCard || draggedRuleCard === card) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+        const bounds = card.getBoundingClientRect();
+        const dropBefore = event.clientY < bounds.top + bounds.height / 2;
+        clearRuleDropFeedback();
+        card.classList.add("rule-card-drag-over");
+        card.classList.toggle("rule-card-drop-before", dropBefore);
+        card.classList.toggle("rule-card-drop-after", !dropBefore);
+      });
+      card.addEventListener("dragleave", (event: DragEvent) => {
+        const relatedTarget = event.relatedTarget;
+        if (relatedTarget instanceof Node && card.contains(relatedTarget)) return;
+        card.classList.remove(
+          "rule-card-drag-over",
+          "rule-card-drop-before",
+          "rule-card-drop-after"
+        );
+      });
+      card.addEventListener("drop", (event: DragEvent) => {
+        event.preventDefault();
+        if (!draggedRule || !draggedRuleCard || draggedRuleCard === card) {
+          clearRuleDragFeedback();
+          return;
+        }
+        if (!this.currentPreset || !Array.isArray(this.currentPreset.rules)) {
+          clearRuleDragFeedback();
+          return;
+        }
+
+        const rules = this.currentPreset.rules;
+        const sourceIndex = rules.indexOf(draggedRule);
+        const targetIndex = rules.indexOf(rule);
+        const bounds = card.getBoundingClientRect();
+        const dropBefore = event.clientY < bounds.top + bounds.height / 2;
+        const insertionIndex = targetIndex + (dropBefore ? 0 : 1);
+        const adjustedIndex =
+          insertionIndex > sourceIndex ? insertionIndex - 1 : insertionIndex;
+
+        clearRuleDragFeedback();
+        draggedRule = null;
+        draggedRuleCard = null;
+        if (
+          sourceIndex < 0 ||
+          targetIndex < 0 ||
+          sourceIndex === adjustedIndex
+        ) {
+          return;
+        }
+
+        const [movedRule] = rules.splice(sourceIndex, 1);
+        rules.splice(adjustedIndex, 0, movedRule);
+        this.renderRules(movedRule.id);
+        this.maybeAutoSave();
+      });
+
       const enabledCheckbox: any = header.createEl("input");
       enabledCheckbox.type = "checkbox";
       enabledCheckbox.checked = !!rule.enabled;
@@ -1144,30 +1272,11 @@ export default class PresetPanelView extends ItemView {
         this.editingElements.delete(typeSelect);
       });
 
-      const upBtn: any = header.createEl("button", { text: "↑" });
-      const downBtn: any = header.createEl("button", { text: "↓" });
-
       const deleteBtn: any = header.createEl("button", {
         cls: "delete-btn",
         text: "删除",
       });
 
-      upBtn.addEventListener("click", () => {
-        if (!this.currentPreset) return;
-        if (idx <= 0) return;
-        const rules = this.currentPreset.rules;
-        [rules[idx - 1], rules[idx]] = [rules[idx], rules[idx - 1]];
-        this.renderRules();
-        this.maybeAutoSave();
-      });
-      downBtn.addEventListener("click", () => {
-        if (!this.currentPreset) return;
-        const rules = this.currentPreset.rules;
-        if (idx >= rules.length - 1) return;
-        [rules[idx + 1], rules[idx]] = [rules[idx], rules[idx + 1]];
-        this.renderRules();
-        this.maybeAutoSave();
-      });
       deleteBtn.addEventListener("click", () => {
         if (!this.currentPreset) return;
         if (
@@ -1199,7 +1308,7 @@ export default class PresetPanelView extends ItemView {
               (this.plugin as any).setPresetSourceMap(presetName, m);
             }
           }
-          // Also clean up presetSegmentsStore
+          // Also clean up presetSegmentsStore and presetRuleTextStore
           if (
             presetName &&
             rid &&
@@ -1213,6 +1322,22 @@ export default class PresetPanelView extends ItemView {
             if (Object.prototype.hasOwnProperty.call(segMap, rid)) {
               delete segMap[rid];
               (this.plugin as any).setPresetSegmentsMap(presetName, segMap);
+            }
+          }
+          if (
+            presetName &&
+            rid &&
+            typeof (this.plugin as any).getPresetRuleTextMap === "function" &&
+            typeof (this.plugin as any).setPresetRuleTextMap === "function"
+          ) {
+            const ruleTextMap: Record<string, { top: string; bottom: string }> =
+              Object.assign(
+                {},
+                (this.plugin as any).getPresetRuleTextMap(presetName) || {}
+              );
+            if (Object.prototype.hasOwnProperty.call(ruleTextMap, rid)) {
+              delete ruleTextMap[rid];
+              (this.plugin as any).setPresetRuleTextMap(presetName, ruleTextMap);
             }
           }
         } catch (e) {}
@@ -1322,6 +1447,39 @@ export default class PresetPanelView extends ItemView {
       modeBtn.addEventListener("click", () => {
         this.editMode = this.editMode === "source" ? "preview" : "source";
         this.renderRules(rule.id);
+      });
+
+      const ruleTextRow: any = body.createDiv({
+        cls: "form-row rule-text-row",
+      });
+      const topTextInput: any = ruleTextRow.createEl("input");
+      topTextInput.type = "text";
+      topTextInput.classList.add("rule-top-text-input");
+      topTextInput.placeholder = "规则顶部内容";
+      topTextInput.value = String(rule.topText ?? "");
+      topTextInput.addEventListener("input", () => {
+        rule.topText = String(topTextInput.value ?? "");
+      });
+      topTextInput.addEventListener("focus", () => {
+        this.editingElements.add(topTextInput);
+      });
+      topTextInput.addEventListener("blur", () => {
+        this.editingElements.delete(topTextInput);
+      });
+
+      const bottomTextInput: any = ruleTextRow.createEl("input");
+      bottomTextInput.type = "text";
+      bottomTextInput.classList.add("rule-bottom-text-input");
+      bottomTextInput.placeholder = "规则底部内容";
+      bottomTextInput.value = String(rule.bottomText ?? "");
+      bottomTextInput.addEventListener("input", () => {
+        rule.bottomText = String(bottomTextInput.value ?? "");
+      });
+      bottomTextInput.addEventListener("focus", () => {
+        this.editingElements.add(bottomTextInput);
+      });
+      bottomTextInput.addEventListener("blur", () => {
+        this.editingElements.delete(bottomTextInput);
       });
 
       // --- 内容段标签页（源码/阅览模式）---
@@ -1630,7 +1788,10 @@ export default class PresetPanelView extends ItemView {
       const viewArea: any = viewRow.createEl("textarea");
       viewArea.classList.add("rule-content-view");
       const allSegs = this._getRuleSegments(rule);
-      const rawPreviewText = this._enabledSegmentsText(allSegs);
+      const rawPreviewText = this._applyRuleTextInsertions(
+        rule,
+        this._enabledSegmentsText(allSegs)
+      );
       viewArea.value = rawPreviewText;
       viewArea.placeholder = "阅览（服务器，仅启用段）";
       viewArea.style.width = "100%";
@@ -1747,6 +1908,16 @@ export default class PresetPanelView extends ItemView {
           (rule.content && rule.content.role) ||
           "system";
       }
+      const topTextInput = body.querySelector(
+        "input.rule-top-text-input"
+      ) as HTMLInputElement;
+      if (topTextInput) rule.topText = String(topTextInput.value ?? "");
+      const bottomTextInput = body.querySelector(
+        "input.rule-bottom-text-input"
+      ) as HTMLInputElement;
+      if (bottomTextInput) {
+        rule.bottomText = String(bottomTextInput.value ?? "");
+      }
       // 从内容段标签页同步到 contentSegments 和 contentRaw
       const activeTextarea = body.querySelector(
         "textarea.segment-textarea"
@@ -1834,6 +2005,69 @@ export default class PresetPanelView extends ItemView {
     return out;
   }
 
+  private _getLegacyRuleNameInsertions(
+    rule: any
+  ): { top: string; bottom: string } | null {
+    const name = String(rule?.name ?? "");
+    const match = name.match(/"([^"]*)"/);
+    if (!match) return null;
+
+    const quotedText = match[1].trim();
+    const separatorIndex = quotedText.indexOf("|");
+    const top = (
+      separatorIndex >= 0
+        ? quotedText.slice(0, separatorIndex)
+        : quotedText
+    ).trim();
+    const bottom = (
+      separatorIndex >= 0 ? quotedText.slice(separatorIndex + 1) : ""
+    ).trim();
+
+    return top || bottom ? { top, bottom } : null;
+  }
+
+  private _removeLegacyRuleTextFromName(name: any): string {
+    const originalName = String(name ?? "").trim();
+    const cleanedName = originalName
+      .replace(/"[^"]*"/, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+    return cleanedName || originalName;
+  }
+
+  private _stripRuleTextInsertions(rule: any, content: string): string {
+    const { top, bottom } = this._getRuleTextInsertions(rule);
+    let source = String(content ?? "");
+
+    if (top && source.startsWith(top)) {
+      source = source.slice(top.length);
+      if (source.startsWith("\n")) source = source.slice(1);
+    }
+    if (bottom && source.endsWith(bottom)) {
+      source = source.slice(0, -bottom.length);
+      if (source.endsWith("\n")) source = source.slice(0, -1);
+    }
+
+    return source;
+  }
+
+  private _getRuleTextInsertions(rule: any): {
+    top: string;
+    bottom: string;
+  } {
+    return {
+      top: String(rule?.topText ?? "").trim(),
+      bottom: String(rule?.bottomText ?? "").trim(),
+    };
+  }
+
+  private _applyRuleTextInsertions(rule: any, content: string): string {
+    const { top, bottom } = this._getRuleTextInsertions(rule);
+    return [top, String(content ?? ""), bottom]
+      .filter((line) => line !== "")
+      .join("\n");
+  }
+
   private _segmentsToRaw(segments: any[]): string {
     return (segments || [])
       .map((s: any) => String(s.text ?? ""))
@@ -1902,6 +2136,22 @@ export default class PresetPanelView extends ItemView {
       }
     })();
 
+    const localRuleTexts: Record<string, { top: string; bottom: string }> =
+      (() => {
+        try {
+          if (!this.currentPreset || !this.currentPreset.name) return {};
+          if (typeof (this.plugin as any).getPresetRuleTextMap !== "function") {
+            return {};
+          }
+          return (
+            (this.plugin as any).getPresetRuleTextMap(this.currentPreset.name) ||
+            {}
+          );
+        } catch (e) {
+          return {};
+        }
+      })();
+
     const rules =
       this.currentPreset && Array.isArray(this.currentPreset.rules)
         ? this.currentPreset.rules
@@ -1935,6 +2185,18 @@ export default class PresetPanelView extends ItemView {
       const localHasRefs =
         localRaw !== "" && extractWikiRefs(localRaw).length > 0;
       const serverContent = String((r.content && r.content.content) ?? "");
+      const storedRuleText = rid ? localRuleTexts[rid] : null;
+      if (storedRuleText && typeof storedRuleText === "object") {
+        r.topText = String(storedRuleText.top ?? "");
+        r.bottomText = String(storedRuleText.bottom ?? "");
+      } else {
+        const legacyText = this._getLegacyRuleNameInsertions(r);
+        if (legacyText) {
+          r.topText = legacyText.top;
+          r.bottomText = legacyText.bottom;
+          r.name = this._removeLegacyRuleTextFromName(r.name);
+        }
+      }
 
       // 对比时只使用启用段的文本（与 _buildPresetForSave 发给服务器的内容一致），
       // 避免禁用段的内容导致误报冲突
@@ -1948,12 +2210,13 @@ export default class PresetPanelView extends ItemView {
           }
         }
       }
+      const compareContent = this._applyRuleTextInsertions(r, compareRaw);
       const compareHasRefs =
-        compareRaw !== "" && extractWikiRefs(compareRaw).length > 0;
+        compareContent !== "" && extractWikiRefs(compareContent).length > 0;
 
       if (compareHasRefs) {
         const expandedLocal = await this._expandRawContent(
-          compareRaw,
+          compareContent,
           memo,
           sourcePath
         );
@@ -1963,11 +2226,12 @@ export default class PresetPanelView extends ItemView {
       if (localHasRefs) {
         nextSource[rid] = localRaw;
       } else {
-        nextSource[rid] = serverContent;
+        nextSource[rid] = this._stripRuleTextInsertions(r, serverContent);
       }
       r.contentRaw = String(nextSource[rid] ?? serverContent);
       delete r.content.raw;
-      // 新增：迁移到 contentSegments 模型（优先从本地存储恢复）
+
+      // 迁移到 contentSegments 模型（优先从本地存储恢复）
       if (!Array.isArray(r.contentSegments) || r.contentSegments.length === 0) {
         const stored = rid ? localSegments[rid] : null;
         if (Array.isArray(stored) && stored.length > 0) {
@@ -2209,10 +2473,13 @@ export default class PresetPanelView extends ItemView {
         delete r.contentSegments;
         continue;
       }
-      // 使用启用段的文本（过滤掉禁用的段）
-      const raw =
+      // 使用启用段的文本（过滤掉禁用的段），并附加规则顶部与底部内容
+      const sourceRaw =
         this._enabledSegmentsText(r.contentSegments) ||
         String(r.contentRaw ?? r.content.content ?? "");
+      const raw = this._applyRuleTextInsertions(r, sourceRaw);
+      delete r.topText;
+      delete r.bottomText;
       delete r.contentSegments;
       r.contentRaw = raw;
       delete r.content.raw;
