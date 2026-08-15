@@ -1750,6 +1750,9 @@ class PresetPanelView extends obsidian.ItemView {
             if (rule.collapsed) {
                 card.classList.add("collapsed");
             }
+            if (!rule.enabled) {
+                card.classList.add("rule-disabled");
+            }
             if (scrollToId === rule.id) {
                 requestAnimationFrame(() => {
                     card.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1761,6 +1764,7 @@ class PresetPanelView extends obsidian.ItemView {
                 text: "⠿",
             });
             dragHandle.title = "拖拽调整规则顺序";
+            dragHandle.setAttribute("aria-label", "拖拽调整规则顺序");
             dragHandle.draggable = true;
             dragHandle.addEventListener("dragstart", (event) => {
                 draggedRule = rule;
@@ -1828,8 +1832,15 @@ class PresetPanelView extends obsidian.ItemView {
                 this.renderRules(movedRule.id);
                 this.maybeAutoSave();
             });
+            const orderBadge = header.createSpan({
+                cls: "rule-order-badge",
+                text: String(idx + 1).padStart(2, "0"),
+            });
+            orderBadge.title = `规则 ${idx + 1}`;
             const enabledCheckbox = header.createEl("input");
             enabledCheckbox.type = "checkbox";
+            enabledCheckbox.classList.add("rule-enabled-checkbox");
+            enabledCheckbox.title = rule.enabled ? "规则已启用" : "规则已禁用";
             enabledCheckbox.checked = !!rule.enabled;
             enabledCheckbox.addEventListener("change", () => {
                 rule.enabled = enabledCheckbox.checked;
@@ -1846,6 +1857,8 @@ class PresetPanelView extends obsidian.ItemView {
                 cls: "collapse-btn",
             });
             collapseBtn.textContent = rule.collapsed ? "▶" : "▼";
+            collapseBtn.title = rule.collapsed ? "展开规则" : "收起规则";
+            collapseBtn.setAttribute("aria-label", rule.collapsed ? "展开规则" : "收起规则");
             collapseBtn.addEventListener("click", () => {
                 const targetCollapsed = !rule.collapsed;
                 if (!targetCollapsed) {
@@ -1859,6 +1872,7 @@ class PresetPanelView extends obsidian.ItemView {
             });
             const titleInput = header.createEl("input");
             titleInput.type = "text";
+            titleInput.classList.add("rule-title-input");
             titleInput.value = rule.name || "";
             titleInput.style.flex = "1";
             titleInput.addEventListener("input", () => {
@@ -1873,6 +1887,7 @@ class PresetPanelView extends obsidian.ItemView {
             });
             // 1. 类型 (Type) - 移动到 Header
             const typeSelect = header.createEl("select");
+            typeSelect.classList.add("rule-type-select");
             const typePlaceholder = new Option("类型", "");
             typePlaceholder.disabled = true;
             typeSelect.add(typePlaceholder);
@@ -1893,8 +1908,10 @@ class PresetPanelView extends obsidian.ItemView {
             });
             const deleteBtn = header.createEl("button", {
                 cls: "delete-btn",
-                text: "删除",
+                text: "×",
             });
+            deleteBtn.title = "删除规则";
+            deleteBtn.setAttribute("aria-label", "删除规则");
             deleteBtn.addEventListener("click", () => {
                 if (!this.currentPreset)
                     return;
@@ -1944,12 +1961,20 @@ class PresetPanelView extends obsidian.ItemView {
             });
             const body = card.createDiv({ cls: "rule-card-body" });
             // --- 顶部控制行 (角色, [位置/目标] 或 [深度]) ---
-            const controlRow = body.createDiv({
-                cls: "form-row form-row-group",
+            const settingsSection = body.createDiv({
+                cls: "rule-section rule-settings-section",
+            });
+            settingsSection.createDiv({
+                cls: "rule-section-heading",
+                text: "注入参数",
+            });
+            const controlRow = settingsSection.createDiv({
+                cls: "rule-fields-grid",
             });
             // 2. 角色 (Role) - 仅在非 embed 类型时显示
             if (typeSelect.value !== "embed") {
                 const roleSelect = controlRow.createEl("select");
+                roleSelect.classList.add("rule-role-select");
                 const rolePlaceholder = new Option("角色", "");
                 rolePlaceholder.disabled = true;
                 roleSelect.add(rolePlaceholder);
@@ -1972,6 +1997,7 @@ class PresetPanelView extends obsidian.ItemView {
             if (typeSelect.value === "relative" || typeSelect.value === "embed") {
                 // 3. 目标 (Target)
                 const targetSelect = controlRow.createEl("select");
+                targetSelect.classList.add("rule-target-select");
                 const targetPlaceholder = new Option("目标", "");
                 targetPlaceholder.disabled = true;
                 targetSelect.add(targetPlaceholder);
@@ -1991,6 +2017,7 @@ class PresetPanelView extends obsidian.ItemView {
                 });
                 // 4. 位置 (Position)
                 const posSelect = controlRow.createEl("select");
+                posSelect.classList.add("rule-position-select");
                 const posPlaceholder = new Option("位置", "");
                 posPlaceholder.disabled = true;
                 posSelect.add(posPlaceholder);
@@ -2011,6 +2038,7 @@ class PresetPanelView extends obsidian.ItemView {
             else if (typeSelect.value === "depth") {
                 // 3. 深度 (Depth)
                 const depthInput = controlRow.createEl("input");
+                depthInput.classList.add("rule-depth-input");
                 depthInput.type = "number";
                 depthInput.min = "1";
                 depthInput.placeholder = "深度";
@@ -2026,19 +2054,15 @@ class PresetPanelView extends obsidian.ItemView {
                     this.editingElements.delete(depthInput);
                 });
             }
-            // 切换按钮放在位置下拉菜单/深度输入框后面
-            const modeBtn = controlRow.createEl("button", {
-                cls: "mode-toggle-btn",
-                text: this.editMode === "source" ? "源" : "阅",
+            const textSection = body.createDiv({
+                cls: "rule-section rule-boundary-section",
             });
-            modeBtn.title =
-                this.editMode === "source" ? "切换到阅览模式" : "切换到源码模式";
-            modeBtn.addEventListener("click", () => {
-                this.editMode = this.editMode === "source" ? "preview" : "source";
-                this.renderRules(rule.id);
+            textSection.createDiv({
+                cls: "rule-section-heading",
+                text: "边界文本",
             });
-            const ruleTextRow = body.createDiv({
-                cls: "form-row rule-text-row",
+            const ruleTextRow = textSection.createDiv({
+                cls: "rule-boundary-fields",
             });
             const topTextInput = ruleTextRow.createEl("input");
             topTextInput.type = "text";
@@ -2071,7 +2095,35 @@ class PresetPanelView extends obsidian.ItemView {
                 this.editingElements.delete(bottomTextInput);
             });
             // --- 内容段标签页（源码/阅览模式）---
-            const segTabContainer = body.createDiv({
+            const contentSection = body.createDiv({
+                cls: "rule-section rule-content-section",
+            });
+            const contentHeader = contentSection.createDiv({
+                cls: "rule-section-heading-row",
+            });
+            contentHeader.createDiv({
+                cls: "rule-section-heading rule-content-heading",
+                text: "内容段",
+            });
+            const contentToolbar = contentHeader.createDiv({
+                cls: "rule-content-toolbar",
+            });
+            contentToolbar.createSpan({
+                cls: "rule-mode-label",
+                text: this.editMode === "source" ? "源码编辑" : "展开预览",
+            });
+            const modeBtn = contentToolbar.createEl("button", {
+                cls: "mode-toggle-btn rule-mode-toggle",
+                text: this.editMode === "source" ? "阅览" : "源码",
+            });
+            modeBtn.title =
+                this.editMode === "source" ? "切换到阅览模式" : "切换到源码模式";
+            modeBtn.setAttribute("aria-label", this.editMode === "source" ? "切换到阅览模式" : "切换到源码模式");
+            modeBtn.addEventListener("click", () => {
+                this.editMode = this.editMode === "source" ? "preview" : "source";
+                this.renderRules(rule.id);
+            });
+            const segTabContainer = contentSection.createDiv({
                 cls: "segments-tab-container",
             });
             if (this.editMode !== "source" && this.editMode !== "preview") {
@@ -2111,6 +2163,9 @@ class PresetPanelView extends obsidian.ItemView {
                 const tab = tabBar.createDiv({
                     cls: `segment-tab${isActive ? " active" : ""}`,
                 });
+                if (!seg.enabled) {
+                    tab.classList.add("segment-disabled");
+                }
                 tab.dataset.segmentIndex = String(segIdx);
                 tab.draggable = true;
                 tab.addEventListener("dragstart", (event) => {
@@ -2394,7 +2449,7 @@ class PresetPanelView extends obsidian.ItemView {
             return;
         const cards = Array.from(this.rulesContainer.querySelectorAll(".rule-card"));
         cards.forEach((card) => {
-            var _a, _b;
+            var _a, _b, _c, _d, _e, _f, _g, _h;
             const ruleId = (card.dataset && card.dataset.ruleId) || "";
             if (!ruleId)
                 return;
@@ -2413,34 +2468,37 @@ class PresetPanelView extends obsidian.ItemView {
             const body = card.querySelector(".rule-card-body");
             if (!body)
                 return;
-            const selects = Array.from(body.querySelectorAll("select"));
-            // selects[0] = role (type is now in header)
             // Get type from header
-            const headerSelects = Array.from(header.querySelectorAll("select"));
-            const typeSelect = headerSelects[0];
+            const typeSelect = header.querySelector("select.rule-type-select");
             if (typeSelect) {
                 const typeVal = typeSelect.value;
                 if (typeVal)
                     rule.type = typeVal;
             }
             if (rule.type === "relative") {
-                // selects[0] = role, selects[1] = target, selects[2] = position
                 rule.content = rule.content || {};
                 rule.content.role =
-                    (selects[0] && selects[0].value) ||
+                    ((_a = body.querySelector("select.rule-role-select")) === null || _a === void 0 ? void 0 : _a.value) ||
                         (rule.content && rule.content.role) ||
                         "system";
                 rule.target =
-                    (selects[1] && selects[1].value) || rule.target || "system";
+                    ((_b = body.querySelector("select.rule-target-select")) === null || _b === void 0 ? void 0 : _b.value) ||
+                        rule.target ||
+                        "system";
                 rule.position =
-                    (selects[2] && selects[2].value) || rule.position || "before";
+                    ((_c = body.querySelector("select.rule-position-select")) === null || _c === void 0 ? void 0 : _c.value) ||
+                        rule.position ||
+                        "before";
             }
             else if (rule.type === "embed") {
-                // embed 类型不显示 role select, selects[0] = target, selects[1] = position
                 rule.target =
-                    (selects[0] && selects[0].value) || rule.target || "system";
+                    ((_d = body.querySelector("select.rule-target-select")) === null || _d === void 0 ? void 0 : _d.value) ||
+                        rule.target ||
+                        "system";
                 rule.position =
-                    (selects[1] && selects[1].value) || rule.position || "before";
+                    ((_e = body.querySelector("select.rule-position-select")) === null || _e === void 0 ? void 0 : _e.value) ||
+                        rule.position ||
+                        "before";
                 // embed 类型保留原有 role 值
                 rule.content = rule.content || {};
                 if (!rule.content.role) {
@@ -2448,24 +2506,23 @@ class PresetPanelView extends obsidian.ItemView {
                 }
             }
             else if (rule.type === "depth") {
-                // selects[0] = role
-                const depthInput = body.querySelector("input[type=number]");
+                const depthInput = body.querySelector("input.rule-depth-input");
                 if (depthInput) {
                     const d = parseInt(depthInput.value || "1", 10);
                     rule.depth = isNaN(d) ? rule.depth || 1 : Math.max(1, d);
                 }
                 rule.content = rule.content || {};
                 rule.content.role =
-                    (selects[0] && selects[0].value) ||
+                    ((_f = body.querySelector("select.rule-role-select")) === null || _f === void 0 ? void 0 : _f.value) ||
                         (rule.content && rule.content.role) ||
                         "system";
             }
             const topTextInput = body.querySelector("input.rule-top-text-input");
             if (topTextInput)
-                rule.topText = String((_a = topTextInput.value) !== null && _a !== void 0 ? _a : "");
+                rule.topText = String((_g = topTextInput.value) !== null && _g !== void 0 ? _g : "");
             const bottomTextInput = body.querySelector("input.rule-bottom-text-input");
             if (bottomTextInput) {
-                rule.bottomText = String((_b = bottomTextInput.value) !== null && _b !== void 0 ? _b : "");
+                rule.bottomText = String((_h = bottomTextInput.value) !== null && _h !== void 0 ? _h : "");
             }
             // 从内容段标签页同步到 contentSegments 和 contentRaw
             const activeTextarea = body.querySelector("textarea.segment-textarea");

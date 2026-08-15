@@ -1118,6 +1118,9 @@ export default class PresetPanelView extends ItemView {
       if (rule.collapsed) {
         card.classList.add("collapsed");
       }
+      if (!rule.enabled) {
+        card.classList.add("rule-disabled");
+      }
 
       if (scrollToId === rule.id) {
         requestAnimationFrame(() => {
@@ -1131,6 +1134,7 @@ export default class PresetPanelView extends ItemView {
         text: "⠿",
       });
       dragHandle.title = "拖拽调整规则顺序";
+      dragHandle.setAttribute("aria-label", "拖拽调整规则顺序");
       dragHandle.draggable = true;
       dragHandle.addEventListener("dragstart", (event: DragEvent) => {
         draggedRule = rule;
@@ -1205,8 +1209,16 @@ export default class PresetPanelView extends ItemView {
         this.maybeAutoSave();
       });
 
+      const orderBadge: any = header.createSpan({
+        cls: "rule-order-badge",
+        text: String(idx + 1).padStart(2, "0"),
+      });
+      orderBadge.title = `规则 ${idx + 1}`;
+
       const enabledCheckbox: any = header.createEl("input");
       enabledCheckbox.type = "checkbox";
+      enabledCheckbox.classList.add("rule-enabled-checkbox");
+      enabledCheckbox.title = rule.enabled ? "规则已启用" : "规则已禁用";
       enabledCheckbox.checked = !!rule.enabled;
       enabledCheckbox.addEventListener("change", () => {
         rule.enabled = enabledCheckbox.checked;
@@ -1224,6 +1236,11 @@ export default class PresetPanelView extends ItemView {
         cls: "collapse-btn",
       });
       collapseBtn.textContent = rule.collapsed ? "▶" : "▼";
+      collapseBtn.title = rule.collapsed ? "展开规则" : "收起规则";
+      collapseBtn.setAttribute(
+        "aria-label",
+        rule.collapsed ? "展开规则" : "收起规则"
+      );
       collapseBtn.addEventListener("click", () => {
         const targetCollapsed = !rule.collapsed;
         if (!targetCollapsed) {
@@ -1238,6 +1255,7 @@ export default class PresetPanelView extends ItemView {
 
       const titleInput: any = header.createEl("input");
       titleInput.type = "text";
+      titleInput.classList.add("rule-title-input");
       titleInput.value = rule.name || "";
       titleInput.style.flex = "1";
       titleInput.addEventListener("input", () => {
@@ -1253,6 +1271,7 @@ export default class PresetPanelView extends ItemView {
 
       // 1. 类型 (Type) - 移动到 Header
       const typeSelect: any = header.createEl("select");
+      typeSelect.classList.add("rule-type-select");
       const typePlaceholder = new Option("类型", "");
       typePlaceholder.disabled = true;
       typeSelect.add(typePlaceholder);
@@ -1274,8 +1293,10 @@ export default class PresetPanelView extends ItemView {
 
       const deleteBtn: any = header.createEl("button", {
         cls: "delete-btn",
-        text: "删除",
+        text: "×",
       });
+      deleteBtn.title = "删除规则";
+      deleteBtn.setAttribute("aria-label", "删除规则");
 
       deleteBtn.addEventListener("click", () => {
         if (!this.currentPreset) return;
@@ -1352,13 +1373,21 @@ export default class PresetPanelView extends ItemView {
       const body: any = card.createDiv({ cls: "rule-card-body" });
 
       // --- 顶部控制行 (角色, [位置/目标] 或 [深度]) ---
-      const controlRow: any = body.createDiv({
-        cls: "form-row form-row-group",
+      const settingsSection: any = body.createDiv({
+        cls: "rule-section rule-settings-section",
+      });
+      settingsSection.createDiv({
+        cls: "rule-section-heading",
+        text: "注入参数",
+      });
+      const controlRow: any = settingsSection.createDiv({
+        cls: "rule-fields-grid",
       });
 
       // 2. 角色 (Role) - 仅在非 embed 类型时显示
       if (typeSelect.value !== "embed") {
         const roleSelect: any = controlRow.createEl("select");
+        roleSelect.classList.add("rule-role-select");
         const rolePlaceholder = new Option("角色", "");
         rolePlaceholder.disabled = true;
         roleSelect.add(rolePlaceholder);
@@ -1382,6 +1411,7 @@ export default class PresetPanelView extends ItemView {
       if (typeSelect.value === "relative" || typeSelect.value === "embed") {
         // 3. 目标 (Target)
         const targetSelect: any = controlRow.createEl("select");
+        targetSelect.classList.add("rule-target-select");
         const targetPlaceholder = new Option("目标", "");
         targetPlaceholder.disabled = true;
         targetSelect.add(targetPlaceholder);
@@ -1402,6 +1432,7 @@ export default class PresetPanelView extends ItemView {
 
         // 4. 位置 (Position)
         const posSelect: any = controlRow.createEl("select");
+        posSelect.classList.add("rule-position-select");
         const posPlaceholder = new Option("位置", "");
         posPlaceholder.disabled = true;
         posSelect.add(posPlaceholder);
@@ -1421,6 +1452,7 @@ export default class PresetPanelView extends ItemView {
       } else if (typeSelect.value === "depth") {
         // 3. 深度 (Depth)
         const depthInput: any = controlRow.createEl("input");
+        depthInput.classList.add("rule-depth-input");
         depthInput.type = "number";
         depthInput.min = "1";
         depthInput.placeholder = "深度";
@@ -1437,20 +1469,15 @@ export default class PresetPanelView extends ItemView {
         });
       }
 
-      // 切换按钮放在位置下拉菜单/深度输入框后面
-      const modeBtn: any = controlRow.createEl("button", {
-        cls: "mode-toggle-btn",
-        text: this.editMode === "source" ? "源" : "阅",
+      const textSection: any = body.createDiv({
+        cls: "rule-section rule-boundary-section",
       });
-      modeBtn.title =
-        this.editMode === "source" ? "切换到阅览模式" : "切换到源码模式";
-      modeBtn.addEventListener("click", () => {
-        this.editMode = this.editMode === "source" ? "preview" : "source";
-        this.renderRules(rule.id);
+      textSection.createDiv({
+        cls: "rule-section-heading",
+        text: "边界文本",
       });
-
-      const ruleTextRow: any = body.createDiv({
-        cls: "form-row rule-text-row",
+      const ruleTextRow: any = textSection.createDiv({
+        cls: "rule-boundary-fields",
       });
       const topTextInput: any = ruleTextRow.createEl("input");
       topTextInput.type = "text";
@@ -1483,7 +1510,38 @@ export default class PresetPanelView extends ItemView {
       });
 
       // --- 内容段标签页（源码/阅览模式）---
-      const segTabContainer: any = body.createDiv({
+      const contentSection: any = body.createDiv({
+        cls: "rule-section rule-content-section",
+      });
+      const contentHeader: any = contentSection.createDiv({
+        cls: "rule-section-heading-row",
+      });
+      contentHeader.createDiv({
+        cls: "rule-section-heading rule-content-heading",
+        text: "内容段",
+      });
+      const contentToolbar: any = contentHeader.createDiv({
+        cls: "rule-content-toolbar",
+      });
+      const modeLabel: any = contentToolbar.createSpan({
+        cls: "rule-mode-label",
+        text: this.editMode === "source" ? "源码编辑" : "展开预览",
+      });
+      const modeBtn: any = contentToolbar.createEl("button", {
+        cls: "mode-toggle-btn rule-mode-toggle",
+        text: this.editMode === "source" ? "阅览" : "源码",
+      });
+      modeBtn.title =
+        this.editMode === "source" ? "切换到阅览模式" : "切换到源码模式";
+      modeBtn.setAttribute(
+        "aria-label",
+        this.editMode === "source" ? "切换到阅览模式" : "切换到源码模式"
+      );
+      modeBtn.addEventListener("click", () => {
+        this.editMode = this.editMode === "source" ? "preview" : "source";
+        this.renderRules(rule.id);
+      });
+      const segTabContainer: any = contentSection.createDiv({
         cls: "segments-tab-container",
       });
       if (this.editMode !== "source" && this.editMode !== "preview") {
@@ -1533,6 +1591,9 @@ export default class PresetPanelView extends ItemView {
         const tab: any = tabBar.createDiv({
           cls: `segment-tab${isActive ? " active" : ""}`,
         });
+        if (!seg.enabled) {
+          tab.classList.add("segment-disabled");
+        }
         tab.dataset.segmentIndex = String(segIdx);
         tab.draggable = true;
         tab.addEventListener("dragstart", (event: DragEvent) => {
@@ -1856,47 +1917,60 @@ export default class PresetPanelView extends ItemView {
       if (title) rule.name = String(title.value || "").trim();
       const body = card.querySelector(".rule-card-body");
       if (!body) return;
-      const selects = Array.from(
-        body.querySelectorAll("select")
-      ) as HTMLSelectElement[];
-      // selects[0] = role (type is now in header)
-
       // Get type from header
-      const headerSelects = Array.from(
-        header.querySelectorAll("select")
-      ) as HTMLSelectElement[];
-      const typeSelect = headerSelects[0];
+      const typeSelect = header.querySelector(
+        "select.rule-type-select"
+      ) as HTMLSelectElement;
       if (typeSelect) {
         const typeVal = typeSelect.value;
         if (typeVal) rule.type = typeVal;
       }
 
       if (rule.type === "relative") {
-        // selects[0] = role, selects[1] = target, selects[2] = position
         rule.content = rule.content || {};
         rule.content.role =
-          (selects[0] && selects[0].value) ||
+          (
+            body.querySelector("select.rule-role-select") as HTMLSelectElement
+          )?.value ||
           (rule.content && rule.content.role) ||
           "system";
         rule.target =
-          (selects[1] && selects[1].value) || rule.target || "system";
+          (
+            body.querySelector("select.rule-target-select") as HTMLSelectElement
+          )?.value ||
+          rule.target ||
+          "system";
         rule.position =
-          (selects[2] && selects[2].value) || rule.position || "before";
+          (
+            body.querySelector(
+              "select.rule-position-select"
+            ) as HTMLSelectElement
+          )?.value ||
+          rule.position ||
+          "before";
       } else if (rule.type === "embed") {
-        // embed 类型不显示 role select, selects[0] = target, selects[1] = position
         rule.target =
-          (selects[0] && selects[0].value) || rule.target || "system";
+          (
+            body.querySelector("select.rule-target-select") as HTMLSelectElement
+          )?.value ||
+          rule.target ||
+          "system";
         rule.position =
-          (selects[1] && selects[1].value) || rule.position || "before";
+          (
+            body.querySelector(
+              "select.rule-position-select"
+            ) as HTMLSelectElement
+          )?.value ||
+          rule.position ||
+          "before";
         // embed 类型保留原有 role 值
         rule.content = rule.content || {};
         if (!rule.content.role) {
           rule.content.role = "system";
         }
       } else if (rule.type === "depth") {
-        // selects[0] = role
         const depthInput = body.querySelector(
-          "input[type=number]"
+          "input.rule-depth-input"
         ) as HTMLInputElement;
         if (depthInput) {
           const d = parseInt(depthInput.value || "1", 10);
@@ -1904,7 +1978,9 @@ export default class PresetPanelView extends ItemView {
         }
         rule.content = rule.content || {};
         rule.content.role =
-          (selects[0] && selects[0].value) ||
+          (
+            body.querySelector("select.rule-role-select") as HTMLSelectElement
+          )?.value ||
           (rule.content && rule.content.role) ||
           "system";
       }
