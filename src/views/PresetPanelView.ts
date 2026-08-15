@@ -133,9 +133,9 @@ export default class PresetPanelView extends ItemView {
     // order: 刷新, 预设下拉, 新建, 删除, 保存, 自动保存
     this.refreshBtn = topBar.createEl("button", { text: "刷新" });
     this.presetSelect = topBar.createEl("select");
-    // Ensure presetSelect takes up remaining space (redundant if CSS works, but required by task)
+    this.presetSelect.classList.add("preset-select");
     try {
-      this.presetSelect.style.flex = "1";
+      this.presetSelect.style.flex = "0 0 16ch";
     } catch (e) {}
     this.newBtn = topBar.createEl("button", { text: "新建" });
     this.deleteBtn = topBar.createEl("button", { text: "删除" });
@@ -180,26 +180,26 @@ export default class PresetPanelView extends ItemView {
     this.nameInput = nameDescRow.createEl("input");
     this.nameInput.type = "text";
     this.nameInput.placeholder = "名称";
-    this.nameInput.style.flex = "1";
+    this.nameInput.classList.add("preset-name-input");
+    this.nameInput.style.flex = "0 0 12ch";
     this.nameInput.readOnly = true; // 预设名称在服务器端与文件名绑定，不可更改
     this.nameInput.classList.add("readonly-input"); // 可选：用于 CSS 样式控制
 
     this.descInput = nameDescRow.createEl("input");
     this.descInput.type = "text";
     this.descInput.placeholder = "描述";
+    this.descInput.classList.add("preset-description-input");
     this.descInput.style.flex = "1";
 
-    // rules header
-    const rulesHeader: any = this.editorEl.createDiv({ cls: "rules-header" });
-    rulesHeader.createEl("h4", { text: "规则" });
-    const rulesHeaderActions: any = rulesHeader.createDiv({
-      cls: "rules-header-actions",
+    this.addRuleBtn = nameDescRow.createEl("button", {
+      cls: "add-rule-btn",
+      text: "添加规则",
     });
-    this.statusEl = rulesHeaderActions.createDiv({ cls: "status" });
+
+    this.statusEl = autosaveWrap.createDiv({ cls: "status" });
     try {
       this.statusEl.style.display = "none";
     } catch (e) {}
-    this.addRuleBtn = rulesHeaderActions.createEl("button", { text: "添加规则" });
 
     this.rulesContainer = this.editorEl.createDiv({ cls: "rules-container" });
 
@@ -1209,12 +1209,6 @@ export default class PresetPanelView extends ItemView {
         this.maybeAutoSave();
       });
 
-      const orderBadge: any = header.createSpan({
-        cls: "rule-order-badge",
-        text: String(idx + 1).padStart(2, "0"),
-      });
-      orderBadge.title = `规则 ${idx + 1}`;
-
       const enabledCheckbox: any = header.createEl("input");
       enabledCheckbox.type = "checkbox";
       enabledCheckbox.classList.add("rule-enabled-checkbox");
@@ -1267,6 +1261,41 @@ export default class PresetPanelView extends ItemView {
       });
       titleInput.addEventListener("blur", () => {
         this.editingElements.delete(titleInput);
+      });
+
+      const boundaryInline: any = header.createDiv({
+        cls: "rule-boundary-inline",
+      });
+      const topTextInput: any = boundaryInline.createEl("input");
+      topTextInput.type = "text";
+      topTextInput.classList.add("rule-top-text-input");
+      topTextInput.placeholder = "顶部内容";
+      topTextInput.title = "规则顶部内容";
+      topTextInput.value = String(rule.topText ?? "");
+      topTextInput.addEventListener("input", () => {
+        rule.topText = String(topTextInput.value ?? "");
+      });
+      topTextInput.addEventListener("focus", () => {
+        this.editingElements.add(topTextInput);
+      });
+      topTextInput.addEventListener("blur", () => {
+        this.editingElements.delete(topTextInput);
+      });
+
+      const bottomTextInput: any = boundaryInline.createEl("input");
+      bottomTextInput.type = "text";
+      bottomTextInput.classList.add("rule-bottom-text-input");
+      bottomTextInput.placeholder = "底部内容";
+      bottomTextInput.title = "规则底部内容";
+      bottomTextInput.value = String(rule.bottomText ?? "");
+      bottomTextInput.addEventListener("input", () => {
+        rule.bottomText = String(bottomTextInput.value ?? "");
+      });
+      bottomTextInput.addEventListener("focus", () => {
+        this.editingElements.add(bottomTextInput);
+      });
+      bottomTextInput.addEventListener("blur", () => {
+        this.editingElements.delete(bottomTextInput);
       });
 
       // 1. 类型 (Type) - 移动到 Header
@@ -1376,10 +1405,6 @@ export default class PresetPanelView extends ItemView {
       const settingsSection: any = body.createDiv({
         cls: "rule-section rule-settings-section",
       });
-      settingsSection.createDiv({
-        cls: "rule-section-heading",
-        text: "注入参数",
-      });
       const controlRow: any = settingsSection.createDiv({
         cls: "rule-fields-grid",
       });
@@ -1469,65 +1494,7 @@ export default class PresetPanelView extends ItemView {
         });
       }
 
-      const textSection: any = body.createDiv({
-        cls: "rule-section rule-boundary-section",
-      });
-      textSection.createDiv({
-        cls: "rule-section-heading",
-        text: "边界文本",
-      });
-      const ruleTextRow: any = textSection.createDiv({
-        cls: "rule-boundary-fields",
-      });
-      const topTextInput: any = ruleTextRow.createEl("input");
-      topTextInput.type = "text";
-      topTextInput.classList.add("rule-top-text-input");
-      topTextInput.placeholder = "规则顶部内容";
-      topTextInput.value = String(rule.topText ?? "");
-      topTextInput.addEventListener("input", () => {
-        rule.topText = String(topTextInput.value ?? "");
-      });
-      topTextInput.addEventListener("focus", () => {
-        this.editingElements.add(topTextInput);
-      });
-      topTextInput.addEventListener("blur", () => {
-        this.editingElements.delete(topTextInput);
-      });
-
-      const bottomTextInput: any = ruleTextRow.createEl("input");
-      bottomTextInput.type = "text";
-      bottomTextInput.classList.add("rule-bottom-text-input");
-      bottomTextInput.placeholder = "规则底部内容";
-      bottomTextInput.value = String(rule.bottomText ?? "");
-      bottomTextInput.addEventListener("input", () => {
-        rule.bottomText = String(bottomTextInput.value ?? "");
-      });
-      bottomTextInput.addEventListener("focus", () => {
-        this.editingElements.add(bottomTextInput);
-      });
-      bottomTextInput.addEventListener("blur", () => {
-        this.editingElements.delete(bottomTextInput);
-      });
-
-      // --- 内容段标签页（源码/阅览模式）---
-      const contentSection: any = body.createDiv({
-        cls: "rule-section rule-content-section",
-      });
-      const contentHeader: any = contentSection.createDiv({
-        cls: "rule-section-heading-row",
-      });
-      contentHeader.createDiv({
-        cls: "rule-section-heading rule-content-heading",
-        text: "内容段",
-      });
-      const contentToolbar: any = contentHeader.createDiv({
-        cls: "rule-content-toolbar",
-      });
-      const modeLabel: any = contentToolbar.createSpan({
-        cls: "rule-mode-label",
-        text: this.editMode === "source" ? "源码编辑" : "展开预览",
-      });
-      const modeBtn: any = contentToolbar.createEl("button", {
+      const modeBtn: any = controlRow.createEl("button", {
         cls: "mode-toggle-btn rule-mode-toggle",
         text: this.editMode === "source" ? "阅览" : "源码",
       });
@@ -1540,6 +1507,11 @@ export default class PresetPanelView extends ItemView {
       modeBtn.addEventListener("click", () => {
         this.editMode = this.editMode === "source" ? "preview" : "source";
         this.renderRules(rule.id);
+      });
+
+      // --- 内容段标签页（源码/阅览模式）---
+      const contentSection: any = body.createDiv({
+        cls: "rule-section rule-content-section",
       });
       const segTabContainer: any = contentSection.createDiv({
         cls: "segments-tab-container",
@@ -1984,11 +1956,11 @@ export default class PresetPanelView extends ItemView {
           (rule.content && rule.content.role) ||
           "system";
       }
-      const topTextInput = body.querySelector(
+      const topTextInput = card.querySelector(
         "input.rule-top-text-input"
       ) as HTMLInputElement;
       if (topTextInput) rule.topText = String(topTextInput.value ?? "");
-      const bottomTextInput = body.querySelector(
+      const bottomTextInput = card.querySelector(
         "input.rule-bottom-text-input"
       ) as HTMLInputElement;
       if (bottomTextInput) {

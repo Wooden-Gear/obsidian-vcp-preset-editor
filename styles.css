@@ -722,8 +722,9 @@
 }
 
 .rule-fields-grid .rule-mode-toggle {
-  grid-column: 1 / -1;
-  justify-self: start;
+  grid-column: auto;
+  justify-self: stretch;
+  min-width: 0;
 }
 
 .rule-boundary-fields {
@@ -946,5 +947,405 @@
 
   .segment-editor-area {
     margin-top: 8px;
+  }
+}
+
+/* Authoritative rule header width controls. Keep this block last so it wins. */
+.rule-card-header {
+  --rule-title-basis: 70px;
+  --rule-boundary-basis: 92px;
+  --rule-type-basis: 72px;
+}
+
+.rule-card-header .rule-title-input {
+  flex: 1 1 var(--rule-title-basis) !important;
+  flex-basis: var(--rule-title-basis) !important;
+}
+
+.rule-card-header .rule-boundary-inline {
+  flex: 1 1 var(--rule-boundary-basis) !important;
+  flex-basis: var(--rule-boundary-basis) !important;
+}
+
+.rule-card-header .rule-type-select {
+  flex: 0 0 var(--rule-type-basis) !important;
+  flex-basis: var(--rule-type-basis) !important;
+  width: var(--rule-type-basis);
+  max-width: var(--rule-type-basis);
+}
+
+@media (max-width: 420px) {
+  .rule-card-header {
+    --rule-title-basis: 52px;
+    --rule-boundary-basis: 62px;
+    --rule-type-basis: 58px;
+  }
+}
+
+/* Compact preset controls: match the rule workbench visual language. */
+.vcptavern-top {
+  min-height: 32px;
+  gap: 3px;
+  padding: 3px 4px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-secondary);
+  box-sizing: border-box;
+}
+
+.vcptavern-top button,
+.vcptavern-top select,
+.name-desc-row input {
+  height: 26px;
+  min-width: 0;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  box-sizing: border-box;
+  border-color: transparent;
+}
+
+.vcptavern-top button:hover,
+.vcptavern-top select:focus,
+.name-desc-row input:hover,
+.name-desc-row input:focus {
+  border-color: var(--background-modifier-border);
+  background: var(--background-primary);
+}
+
+.vcptavern-top .preset-select {
+  flex: 0 0 13ch !important;
+  width: 13ch;
+  max-width: 13ch;
+}
+
+.vcptavern-top .autosave {
+  gap: 3px;
+  padding-left: 3px;
+  border-left: 1px solid var(--background-modifier-border);
+}
+
+.name-desc-row {
+  gap: 4px;
+  min-height: 30px;
+  margin-bottom: 4px;
+  padding: 3px 4px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-secondary);
+  box-sizing: border-box;
+}
+
+.name-desc-row .preset-name-input {
+  flex: 0 0 10ch !important;
+  width: 10ch;
+  max-width: 10ch;
+}
+
+.name-desc-row .preset-description-input {
+  flex: 1 1 auto !important;
+  width: auto;
+}
+
+.name-desc-row .add-rule-btn {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+
+.vcptavern-top .autosave .status {
+  display: none;
+  min-width: 0;
+  max-width: none;
+  flex: 1 1 auto;
+  margin-left: 2px;
+  padding: 0 3px;
+  overflow: hidden;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vcptavern-top .autosave .status.error {
+  color: inherit;
+}
+
+.vcptavern-top .autosave .status.success {
+  color: inherit;
+}
+
+.vcptavern-top .autosave .status.warning {
+  color: inherit;
+}
+
+/* Width controls for the rule-name / injection-mode row. */
+.rule-card-header {
+  --rule-title-basis: 60px;
+  --rule-boundary-basis: 92px;
+  --rule-type-basis: 65px;
+}
+
+.rule-card-header .rule-title-input {
+  flex-basis: var(--rule-title-basis);
+}
+
+.rule-card-header .rule-boundary-inline {
+  flex-basis: var(--rule-boundary-basis);
+}
+
+.rule-card-header .rule-type-select {
+  flex-basis: var(--rule-type-basis);
+}
+
+/* Compact rule header and inline controls */
+.rule-card-header {
+  grid-template-columns: auto auto minmax(64px, 0.72fr) minmax(92px, 1fr)
+    minmax(64px, auto) auto auto;
+  gap: 4px;
+  min-height: 36px;
+  padding: 3px 5px;
+}
+
+.rule-boundary-inline {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  min-width: 0;
+}
+
+.rule-boundary-inline input {
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 2px 5px;
+  box-sizing: border-box;
+  border-color: transparent;
+  background: transparent;
+  font-size: 0.78em;
+}
+
+.rule-boundary-inline input:hover,
+.rule-boundary-inline input:focus {
+  border-color: var(--background-modifier-border);
+  background: var(--background-primary);
+}
+
+.rule-fields-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.rule-fields-grid select,
+.rule-fields-grid input[type="number"] {
+  height: 28px;
+  padding: 3px 6px;
+  font-size: 0.82em;
+}
+
+.rule-card-header .rule-type-select {
+  min-width: 64px;
+  max-width: 92px;
+  height: 26px;
+  font-size: 0.78em;
+}
+
+.rule-card-header .rule-title-input {
+  height: 26px;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+.rule-card-header .collapse-btn,
+.rule-card-header .delete-btn {
+  width: 26px;
+  height: 26px;
+}
+
+@media (max-width: 420px) {
+  .rule-card-header {
+    grid-template-columns: auto auto minmax(62px, 1fr) minmax(72px, 1fr)
+      auto auto auto;
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .rule-card-header .rule-title-input {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  .rule-card-header .rule-type-select {
+    grid-column: auto;
+    grid-row: auto;
+    width: auto;
+    max-width: 78px;
+  }
+
+  .rule-boundary-inline {
+    gap: 3px;
+  }
+
+  .rule-boundary-inline input {
+    padding-left: 4px;
+    padding-right: 4px;
+    font-size: 0.72em;
+  }
+
+  .rule-fields-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .rule-fields-grid .rule-mode-toggle {
+    grid-column: auto;
+  }
+}
+
+/* Final compact sizing: keep every injection type on one parameter row. */
+.rule-fields-grid {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rule-fields-grid select,
+.rule-fields-grid input[type="number"] {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+
+.rule-fields-grid .rule-mode-toggle {
+  flex: 0 0 48px;
+  width: 48px;
+  min-width: 48px;
+}
+
+.rule-card-header {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 3px 4px;
+}
+
+.rule-card-header .rule-drag-handle {
+  flex: 0 0 18px;
+  width: 18px;
+}
+
+.rule-card-header .rule-enabled-checkbox {
+  flex: 0 0 auto;
+  margin: 0 1px;
+}
+
+.rule-card-header .rule-title-input {
+  flex: 1 1 70px;
+  width: auto;
+  min-width: 0;
+  height: 25px;
+  padding: 2px 3px;
+}
+
+.rule-card-header .rule-boundary-inline {
+  flex: 1 1 92px;
+  min-width: 0;
+}
+
+.rule-card-header .rule-type-select {
+  flex: 0 1 58px;
+  width: auto;
+  min-width: 0;
+  max-width: 68px;
+  height: 25px;
+  padding-left: 3px;
+  padding-right: 15px;
+  font-size: 0.72em;
+}
+
+.rule-card-header .collapse-btn,
+.rule-card-header .delete-btn {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 25px;
+}
+
+@media (max-width: 420px) {
+  .rule-card-header {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 2px;
+    padding: 3px;
+  }
+
+  .rule-card-header .rule-title-input {
+    flex-basis: 52px;
+  }
+
+  .rule-card-header .rule-boundary-inline {
+    flex-basis: 62px;
+    gap: 2px;
+  }
+
+  .rule-card-header .rule-type-select {
+    flex-basis: 48px;
+    max-width: 54px;
+    padding-left: 2px;
+    padding-right: 12px;
+  }
+
+  .rule-fields-grid .rule-mode-toggle {
+    flex-basis: 44px;
+    width: 44px;
+    min-width: 44px;
+    padding-left: 3px;
+    padding-right: 3px;
+  }
+}
+
+/* Final override: edit these variables to tune the rule header widths. */
+.rule-card-header {
+  --rule-title-basis: 90px;
+  --rule-boundary-basis: 92px;
+  --rule-type-basis: 72px;
+}
+
+.rule-card-header .rule-title-input {
+  flex: 0 0 var(--rule-title-basis) !important;
+  flex-basis: var(--rule-title-basis) !important;
+  width: var(--rule-title-basis);
+  max-width: var(--rule-title-basis);
+}
+
+.rule-card-header .rule-boundary-inline {
+  flex: 1 1 var(--rule-boundary-basis) !important;
+  flex-basis: var(--rule-boundary-basis) !important;
+}
+
+.rule-card-header .rule-type-select {
+  flex: 0 0 var(--rule-type-basis) !important;
+  flex-basis: var(--rule-type-basis) !important;
+  width: var(--rule-type-basis);
+  max-width: var(--rule-type-basis);
+  padding-left: 8px !important;
+}
+
+.rule-fields-grid .rule-mode-toggle {
+  font-size: 0.82em;
+}
+
+@media (max-width: 420px) {
+  .rule-card-header {
+    --rule-title-basis: 52px;
+    --rule-boundary-basis: 62px;
+    --rule-type-basis: 58px;
+  }
+
+  .rule-card-header .rule-type-select {
+    padding-left: 6px !important;
   }
 }

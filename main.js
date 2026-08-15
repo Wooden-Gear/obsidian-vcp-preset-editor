@@ -873,9 +873,9 @@ class PresetPanelView extends obsidian.ItemView {
         // order: 刷新, 预设下拉, 新建, 删除, 保存, 自动保存
         this.refreshBtn = topBar.createEl("button", { text: "刷新" });
         this.presetSelect = topBar.createEl("select");
-        // Ensure presetSelect takes up remaining space (redundant if CSS works, but required by task)
+        this.presetSelect.classList.add("preset-select");
         try {
-            this.presetSelect.style.flex = "1";
+            this.presetSelect.style.flex = "0 0 16ch";
         }
         catch (e) { }
         this.newBtn = topBar.createEl("button", { text: "新建" });
@@ -917,25 +917,24 @@ class PresetPanelView extends obsidian.ItemView {
         this.nameInput = nameDescRow.createEl("input");
         this.nameInput.type = "text";
         this.nameInput.placeholder = "名称";
-        this.nameInput.style.flex = "1";
+        this.nameInput.classList.add("preset-name-input");
+        this.nameInput.style.flex = "0 0 12ch";
         this.nameInput.readOnly = true; // 预设名称在服务器端与文件名绑定，不可更改
         this.nameInput.classList.add("readonly-input"); // 可选：用于 CSS 样式控制
         this.descInput = nameDescRow.createEl("input");
         this.descInput.type = "text";
         this.descInput.placeholder = "描述";
+        this.descInput.classList.add("preset-description-input");
         this.descInput.style.flex = "1";
-        // rules header
-        const rulesHeader = this.editorEl.createDiv({ cls: "rules-header" });
-        rulesHeader.createEl("h4", { text: "规则" });
-        const rulesHeaderActions = rulesHeader.createDiv({
-            cls: "rules-header-actions",
+        this.addRuleBtn = nameDescRow.createEl("button", {
+            cls: "add-rule-btn",
+            text: "添加规则",
         });
-        this.statusEl = rulesHeaderActions.createDiv({ cls: "status" });
+        this.statusEl = autosaveWrap.createDiv({ cls: "status" });
         try {
             this.statusEl.style.display = "none";
         }
         catch (e) { }
-        this.addRuleBtn = rulesHeaderActions.createEl("button", { text: "添加规则" });
         this.rulesContainer = this.editorEl.createDiv({ cls: "rules-container" });
         this.refreshBtn.addEventListener("click", () => this.refreshPresets(true));
         this.newBtn.addEventListener("click", async () => {
@@ -1832,11 +1831,6 @@ class PresetPanelView extends obsidian.ItemView {
                 this.renderRules(movedRule.id);
                 this.maybeAutoSave();
             });
-            const orderBadge = header.createSpan({
-                cls: "rule-order-badge",
-                text: String(idx + 1).padStart(2, "0"),
-            });
-            orderBadge.title = `规则 ${idx + 1}`;
             const enabledCheckbox = header.createEl("input");
             enabledCheckbox.type = "checkbox";
             enabledCheckbox.classList.add("rule-enabled-checkbox");
@@ -1884,6 +1878,41 @@ class PresetPanelView extends obsidian.ItemView {
             });
             titleInput.addEventListener("blur", () => {
                 this.editingElements.delete(titleInput);
+            });
+            const boundaryInline = header.createDiv({
+                cls: "rule-boundary-inline",
+            });
+            const topTextInput = boundaryInline.createEl("input");
+            topTextInput.type = "text";
+            topTextInput.classList.add("rule-top-text-input");
+            topTextInput.placeholder = "顶部内容";
+            topTextInput.title = "规则顶部内容";
+            topTextInput.value = String((_a = rule.topText) !== null && _a !== void 0 ? _a : "");
+            topTextInput.addEventListener("input", () => {
+                var _a;
+                rule.topText = String((_a = topTextInput.value) !== null && _a !== void 0 ? _a : "");
+            });
+            topTextInput.addEventListener("focus", () => {
+                this.editingElements.add(topTextInput);
+            });
+            topTextInput.addEventListener("blur", () => {
+                this.editingElements.delete(topTextInput);
+            });
+            const bottomTextInput = boundaryInline.createEl("input");
+            bottomTextInput.type = "text";
+            bottomTextInput.classList.add("rule-bottom-text-input");
+            bottomTextInput.placeholder = "底部内容";
+            bottomTextInput.title = "规则底部内容";
+            bottomTextInput.value = String((_b = rule.bottomText) !== null && _b !== void 0 ? _b : "");
+            bottomTextInput.addEventListener("input", () => {
+                var _a;
+                rule.bottomText = String((_a = bottomTextInput.value) !== null && _a !== void 0 ? _a : "");
+            });
+            bottomTextInput.addEventListener("focus", () => {
+                this.editingElements.add(bottomTextInput);
+            });
+            bottomTextInput.addEventListener("blur", () => {
+                this.editingElements.delete(bottomTextInput);
             });
             // 1. 类型 (Type) - 移动到 Header
             const typeSelect = header.createEl("select");
@@ -1963,10 +1992,6 @@ class PresetPanelView extends obsidian.ItemView {
             // --- 顶部控制行 (角色, [位置/目标] 或 [深度]) ---
             const settingsSection = body.createDiv({
                 cls: "rule-section rule-settings-section",
-            });
-            settingsSection.createDiv({
-                cls: "rule-section-heading",
-                text: "注入参数",
             });
             const controlRow = settingsSection.createDiv({
                 cls: "rule-fields-grid",
@@ -2054,65 +2079,7 @@ class PresetPanelView extends obsidian.ItemView {
                     this.editingElements.delete(depthInput);
                 });
             }
-            const textSection = body.createDiv({
-                cls: "rule-section rule-boundary-section",
-            });
-            textSection.createDiv({
-                cls: "rule-section-heading",
-                text: "边界文本",
-            });
-            const ruleTextRow = textSection.createDiv({
-                cls: "rule-boundary-fields",
-            });
-            const topTextInput = ruleTextRow.createEl("input");
-            topTextInput.type = "text";
-            topTextInput.classList.add("rule-top-text-input");
-            topTextInput.placeholder = "规则顶部内容";
-            topTextInput.value = String((_a = rule.topText) !== null && _a !== void 0 ? _a : "");
-            topTextInput.addEventListener("input", () => {
-                var _a;
-                rule.topText = String((_a = topTextInput.value) !== null && _a !== void 0 ? _a : "");
-            });
-            topTextInput.addEventListener("focus", () => {
-                this.editingElements.add(topTextInput);
-            });
-            topTextInput.addEventListener("blur", () => {
-                this.editingElements.delete(topTextInput);
-            });
-            const bottomTextInput = ruleTextRow.createEl("input");
-            bottomTextInput.type = "text";
-            bottomTextInput.classList.add("rule-bottom-text-input");
-            bottomTextInput.placeholder = "规则底部内容";
-            bottomTextInput.value = String((_b = rule.bottomText) !== null && _b !== void 0 ? _b : "");
-            bottomTextInput.addEventListener("input", () => {
-                var _a;
-                rule.bottomText = String((_a = bottomTextInput.value) !== null && _a !== void 0 ? _a : "");
-            });
-            bottomTextInput.addEventListener("focus", () => {
-                this.editingElements.add(bottomTextInput);
-            });
-            bottomTextInput.addEventListener("blur", () => {
-                this.editingElements.delete(bottomTextInput);
-            });
-            // --- 内容段标签页（源码/阅览模式）---
-            const contentSection = body.createDiv({
-                cls: "rule-section rule-content-section",
-            });
-            const contentHeader = contentSection.createDiv({
-                cls: "rule-section-heading-row",
-            });
-            contentHeader.createDiv({
-                cls: "rule-section-heading rule-content-heading",
-                text: "内容段",
-            });
-            const contentToolbar = contentHeader.createDiv({
-                cls: "rule-content-toolbar",
-            });
-            contentToolbar.createSpan({
-                cls: "rule-mode-label",
-                text: this.editMode === "source" ? "源码编辑" : "展开预览",
-            });
-            const modeBtn = contentToolbar.createEl("button", {
+            const modeBtn = controlRow.createEl("button", {
                 cls: "mode-toggle-btn rule-mode-toggle",
                 text: this.editMode === "source" ? "阅览" : "源码",
             });
@@ -2122,6 +2089,10 @@ class PresetPanelView extends obsidian.ItemView {
             modeBtn.addEventListener("click", () => {
                 this.editMode = this.editMode === "source" ? "preview" : "source";
                 this.renderRules(rule.id);
+            });
+            // --- 内容段标签页（源码/阅览模式）---
+            const contentSection = body.createDiv({
+                cls: "rule-section rule-content-section",
             });
             const segTabContainer = contentSection.createDiv({
                 cls: "segments-tab-container",
@@ -2517,10 +2488,10 @@ class PresetPanelView extends obsidian.ItemView {
                         (rule.content && rule.content.role) ||
                         "system";
             }
-            const topTextInput = body.querySelector("input.rule-top-text-input");
+            const topTextInput = card.querySelector("input.rule-top-text-input");
             if (topTextInput)
                 rule.topText = String((_g = topTextInput.value) !== null && _g !== void 0 ? _g : "");
-            const bottomTextInput = body.querySelector("input.rule-bottom-text-input");
+            const bottomTextInput = card.querySelector("input.rule-bottom-text-input");
             if (bottomTextInput) {
                 rule.bottomText = String((_h = bottomTextInput.value) !== null && _h !== void 0 ? _h : "");
             }
