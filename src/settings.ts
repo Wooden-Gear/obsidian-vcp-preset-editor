@@ -2,10 +2,8 @@ import { App, PluginSettingTab, Setting } from 'obsidian';
 
 export interface VCPTavernSettings {
   baseUrl: string;
-  authMode: 'basic' | 'bearer';
   basicUsername?: string;
   basicPassword?: string;
-  bearerToken?: string;
   autosaveOnChange: boolean;
   refChangeAutosaveIntervalS: number;
   excludedPresets?: string;
@@ -13,10 +11,8 @@ export interface VCPTavernSettings {
 
 export const DEFAULT_SETTINGS: VCPTavernSettings = {
   baseUrl: 'http://localhost:6005',
-  authMode: 'basic',
   basicUsername: '',
   basicPassword: '',
-  bearerToken: '',
   autosaveOnChange: true,
   refChangeAutosaveIntervalS: 3,
   excludedPresets: '',
@@ -46,20 +42,6 @@ export class VCPTavernSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName('认证模式')
-      .setDesc('选择 Basic 或 Bearer')
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOption('basic', 'Basic')
-          .addOption('bearer', 'Bearer')
-          .setValue(this.plugin.settings.authMode || DEFAULT_SETTINGS.authMode)
-          .onChange(async (val) => {
-            this.plugin.settings.authMode = val as any;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
       .setName('Basic 用户名')
       .addText((text) =>
         text.setPlaceholder('用户名').setValue(this.plugin.settings.basicUsername || '').onChange(async (val) => {
@@ -73,15 +55,6 @@ export class VCPTavernSettingTab extends PluginSettingTab {
       .addText((text) =>
         text.setPlaceholder('密码').setValue(this.plugin.settings.basicPassword || '').onChange(async (val) => {
           this.plugin.settings.basicPassword = val;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName('Bearer Token')
-      .addText((text) =>
-        text.setPlaceholder('Bearer token').setValue(this.plugin.settings.bearerToken || '').onChange(async (val) => {
-          this.plugin.settings.bearerToken = val;
           await this.plugin.saveSettings();
         })
       );

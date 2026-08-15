@@ -59,7 +59,7 @@ ln -s /full/path/to/vcp-preset-editor /path/to/YourVault/.obsidian/plugins/vcp-p
 
 ### 基本操作
 
-1. 在插件设置页配置后端 Base URL 和认证信息（Basic 或 Bearer）
+1. 在插件设置页配置后端 Base URL 和 Basic 认证用户名、密码
 2. 打开编辑器面板，点击「刷新」加载预设列表
 3. 从下拉列表选择预设加载到编辑器
 4. 编辑规则：
@@ -91,9 +91,7 @@ ln -s /full/path/to/vcp-preset-editor /path/to/YourVault/.obsidian/plugins/vcp-p
 | 设置项 | 说明 |
 |--------|------|
 | 后端 Base URL | VCPTavern 后端地址，如 `http://localhost:6005` |
-| 认证模式 | Basic 或 Bearer |
 | Basic 用户名 / 密码 | Basic 认证凭据 |
-| Bearer Token | Bearer 认证凭据 |
 | 排除预设 | 每行一个预设名，匹配到的预设不会从服务器获取 |
 | 编辑时自动保存 | 修改后自动保存到后端 |
 | 引用变更自动保存间隔 | 引用文件内容变更后触发保存的延迟秒数 |

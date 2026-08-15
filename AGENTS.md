@@ -46,7 +46,7 @@ The current codebase is more than a minimal skeleton: it includes preset list lo
 
 ## Key Features
 
-- Connects to a VCPTavern backend via configurable Base URL and Basic/Bearer authentication
+- Connects to a VCPTavern backend via configurable Base URL and Basic authentication
 - Lists, loads, creates, saves, and deletes presets through the `/admin_api/vcptavern/presets` endpoints
 - Provides a custom right-side editor panel inside Obsidian
 - Supports rule editing, reordering, collapsing/expanding, and per-rule source/preview modes
@@ -105,9 +105,7 @@ npm run build
 - `rollup.config.js` bundles `src/main.ts` into a CommonJS plugin entrypoint and marks `obsidian` as external
 - Plugin settings stored through Obsidian include:
   - `baseUrl`
-  - `authMode`
   - `basicUsername` / `basicPassword`
-  - `bearerToken`
   - `autosaveOnChange`
   - `refChangeAutosaveIntervalS`
   - `excludedPresets`

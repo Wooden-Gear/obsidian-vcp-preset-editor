@@ -189,6 +189,9 @@ export default class VCPTavernEditorPlugin extends Plugin {
   async loadSettings() {
     const raw = (await this.loadData()) || {};
     const settingsFromDisk = raw.settings || raw || {};
+    const migratedSettings = Object.assign({}, DEFAULT_SETTINGS, settingsFromDisk);
+    delete (migratedSettings as any).authMode;
+    delete (migratedSettings as any).bearerToken;
 
     const migratedPresetStore: Record<string, Record<string, string>> = {};
 
@@ -238,7 +241,7 @@ export default class VCPTavernEditorPlugin extends Plugin {
     } catch (e) {}
 
     this._data = {
-      settings: Object.assign({}, DEFAULT_SETTINGS, settingsFromDisk),
+      settings: migratedSettings,
       presetRawStore: migratedPresetStore,
       presetSegmentsStore: (raw as any).presetSegmentsStore || {},
       presetRuleTextStore: (raw as any).presetRuleTextStore || {},
@@ -487,9 +490,6 @@ export default class VCPTavernEditorPlugin extends Plugin {
   }
 
   _buildAuth(): Auth {
-    if ((this.settings as any).authMode === "bearer") {
-      return { type: "bearer", token: this.settings.bearerToken || "" };
-    }
     return {
       type: "basic",
       username: this.settings.basicUsername || "",

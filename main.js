@@ -4,10 +4,8 @@ var obsidian = require('obsidian');
 
 const DEFAULT_SETTINGS = {
     baseUrl: 'http://localhost:6005',
-    authMode: 'basic',
     basicUsername: '',
     basicPassword: '',
-    bearerToken: '',
     autosaveOnChange: true,
     refChangeAutosaveIntervalS: 3,
     excludedPresets: '',
@@ -29,17 +27,6 @@ class VCPTavernSettingTab extends obsidian.PluginSettingTab {
             await this.plugin.saveSettings();
         }));
         new obsidian.Setting(containerEl)
-            .setName('认证模式')
-            .setDesc('选择 Basic 或 Bearer')
-            .addDropdown((dropdown) => dropdown
-            .addOption('basic', 'Basic')
-            .addOption('bearer', 'Bearer')
-            .setValue(this.plugin.settings.authMode || DEFAULT_SETTINGS.authMode)
-            .onChange(async (val) => {
-            this.plugin.settings.authMode = val;
-            await this.plugin.saveSettings();
-        }));
-        new obsidian.Setting(containerEl)
             .setName('Basic 用户名')
             .addText((text) => text.setPlaceholder('用户名').setValue(this.plugin.settings.basicUsername || '').onChange(async (val) => {
             this.plugin.settings.basicUsername = val;
@@ -49,12 +36,6 @@ class VCPTavernSettingTab extends obsidian.PluginSettingTab {
             .setName('Basic 密码')
             .addText((text) => text.setPlaceholder('密码').setValue(this.plugin.settings.basicPassword || '').onChange(async (val) => {
             this.plugin.settings.basicPassword = val;
-            await this.plugin.saveSettings();
-        }));
-        new obsidian.Setting(containerEl)
-            .setName('Bearer Token')
-            .addText((text) => text.setPlaceholder('Bearer token').setValue(this.plugin.settings.bearerToken || '').onChange(async (val) => {
-            this.plugin.settings.bearerToken = val;
             await this.plugin.saveSettings();
         }));
         new obsidian.Setting(containerEl)
@@ -98,9 +79,7 @@ class VCPTavernSettingTab extends obsidian.PluginSettingTab {
 function stripTrailingSlash(url) {
     return url.replace(/\/+$/, '');
 }
-function encodeBasic(username, password, token) {
-    if (token)
-        return token;
+function encodeBasic(username, password) {
     const user = String(username || '');
     const pass = String(password || '');
     if (!user && !pass)
@@ -121,17 +100,9 @@ function buildHeaders(auth, contentType) {
     if (contentType)
         headers['Content-Type'] = contentType;
     if (auth) {
-        if (auth.type === 'basic') {
-            const a = auth;
-            const token = encodeBasic(a.username || '', a.password || '', a.token);
-            if (token)
-                headers['Authorization'] = `Basic ${token}`;
-        }
-        else {
-            const a = auth;
-            if (a.token)
-                headers['Authorization'] = `Bearer ${a.token}`;
-        }
+        const token = encodeBasic(auth.username || '', auth.password || '');
+        if (token)
+            headers['Authorization'] = `Basic ${token}`;
     }
     return headers;
 }
@@ -3239,6 +3210,9 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
         var _a, _b, _c, _d;
         const raw = (await this.loadData()) || {};
         const settingsFromDisk = raw.settings || raw || {};
+        const migratedSettings = Object.assign({}, DEFAULT_SETTINGS, settingsFromDisk);
+        delete migratedSettings.authMode;
+        delete migratedSettings.bearerToken;
         const migratedPresetStore = {};
         try {
             const fromPreset = raw.presetRawStore || {};
@@ -3281,7 +3255,7 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
         }
         catch (e) { }
         this._data = {
-            settings: Object.assign({}, DEFAULT_SETTINGS, settingsFromDisk),
+            settings: migratedSettings,
             presetRawStore: migratedPresetStore,
             presetSegmentsStore: raw.presetSegmentsStore || {},
             presetRuleTextStore: raw.presetRuleTextStore || {},
@@ -3516,9 +3490,6 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
         }
     }
     _buildAuth() {
-        if (this.settings.authMode === "bearer") {
-            return { type: "bearer", token: this.settings.bearerToken || "" };
-        }
         return {
             type: "basic",
             username: this.settings.basicUsername || "",

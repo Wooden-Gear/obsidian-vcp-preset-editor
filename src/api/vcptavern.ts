@@ -2,15 +2,13 @@
 // Network helper for VCPTavern admin API
 
 export type Auth =
-  | { type: 'basic'; username?: string; password?: string; token?: string }
-  | { type: 'bearer'; token: string };
+  | { type: 'basic'; username?: string; password?: string };
 
 function stripTrailingSlash(url: string) {
   return url.replace(/\/+$/, '');
 }
 
-function encodeBasic(username: string, password: string, token?: string) {
-  if (token) return token;
+function encodeBasic(username: string, password: string) {
   const user = String(username || '');
   const pass = String(password || '');
   if (!user && !pass) return '';
@@ -30,14 +28,8 @@ function buildHeaders(auth?: Auth, contentType?: string) {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (contentType) headers['Content-Type'] = contentType;
   if (auth) {
-    if ((auth as any).type === 'basic') {
-      const a = auth as { type: 'basic'; username?: string; password?: string; token?: string };
-      const token = encodeBasic(a.username || '', a.password || '', a.token);
-      if (token) headers['Authorization'] = `Basic ${token}`;
-    } else {
-      const a = auth as { type: 'bearer'; token: string };
-      if (a.token) headers['Authorization'] = `Bearer ${a.token}`;
-    }
+    const token = encodeBasic(auth.username || '', auth.password || '');
+    if (token) headers['Authorization'] = `Basic ${token}`;
   }
   return headers;
 }
