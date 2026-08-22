@@ -87,6 +87,7 @@ export default class PresetPanelView extends ItemView {
   editMode: "source" | "preview" = "source";
   nameInput: any;
   descInput: any;
+  placeholderAllowlistInput: any;
   editorEl: any;
   rulesContainer: any;
 
@@ -130,8 +131,8 @@ export default class PresetPanelView extends ItemView {
       topBar.removeAttribute("style");
     } catch (e) {}
 
-    // order: 刷新, 预设下拉, 新建, 删除, 保存, 自动保存
-    this.refreshBtn = topBar.createEl("button", { text: "刷新" });
+    // order: 同步, 预设下拉, 新建, 删除, 保存, 自动保存
+    this.refreshBtn = topBar.createEl("button", { text: "同步" });
     this.presetSelect = topBar.createEl("select");
     this.presetSelect.classList.add("preset-select");
     try {
@@ -172,7 +173,7 @@ export default class PresetPanelView extends ItemView {
       attr: { style: "flex:1;overflow:auto;" },
     }); // 移除 display:none
 
-    // name & desc (合并到一行，移除标签，使用 placeholder)
+    // name & description (合并到一行，移除标签，使用 placeholder)
     const nameDescRow: any = this.editorEl.createDiv({
       cls: "form-row name-desc-row",
     });
@@ -191,6 +192,20 @@ export default class PresetPanelView extends ItemView {
     this.descInput.classList.add("preset-description-input");
     this.descInput.style.flex = "1";
 
+    const placeholderAllowlistRow: any = this.editorEl.createDiv({
+      cls: "form-row placeholder-allowlist-row",
+    });
+    this.placeholderAllowlistInput = placeholderAllowlistRow.createEl(
+      "textarea"
+    );
+    this.placeholderAllowlistInput.rows = 1;
+    this.placeholderAllowlistInput.placeholder = "占位符白名单（逗号/换行分隔）";
+    this.placeholderAllowlistInput.classList.add(
+      "preset-placeholder-allowlist-input"
+    );
+    this.placeholderAllowlistInput.title =
+      "允许在预设伪系统消息中展开的占位符名称，多个值用逗号或换行分隔";
+
     this.addRuleBtn = nameDescRow.createEl("button", {
       cls: "add-rule-btn",
       text: "添加规则",
@@ -203,7 +218,7 @@ export default class PresetPanelView extends ItemView {
 
     this.rulesContainer = this.editorEl.createDiv({ cls: "rules-container" });
 
-    this.refreshBtn.addEventListener("click", () => this.refreshPresets(true));
+    this.refreshBtn.addEventListener("click", () => this.syncPresets(true));
     this.newBtn.addEventListener("click", async () => {
       const modal = new NewPresetModal(
         this.app,
@@ -218,11 +233,11 @@ export default class PresetPanelView extends ItemView {
             await savePreset(
               this.plugin.settings.baseUrl,
               name,
-              { name, description: "", rules: [] },
+              { name, description: "", placeholderAllowlist: [], rules: [] },
               auth
             );
             this.setStatus(`预设 ${name} 已创建`, "success", 3000);
-            await this.refreshPresets();
+            await this.syncPresets();
           } catch (e) {
             console.error(e);
             this.setStatus("创建预设失败，请查看控制台", "error", 5000);
@@ -269,33 +284,27 @@ export default class PresetPanelView extends ItemView {
           }
           return;
         }
-        // Load from presetStore first (contains all fields, including user edits),
-        // then fall back to server if not cached.
-        const cached =
-          typeof (this.plugin as any).getPresetData === "function"
-            ? (this.plugin as any).getPresetData(name)
-            : null;
-        if (cached) {
-          this.loadIntoEditor(cached);
-        } else {
-          try {
-            const auth: Auth = (this.plugin as any)._buildAuth();
-            const preset = await getPreset(
-              this.plugin.settings.baseUrl,
-              name,
-              auth
-            );
-            this.loadIntoEditor(preset);
-          } catch (err) {
-            this.setStatus(
-              "加载预设失败: " +
-                (err && (err as any).message
-                  ? (err as any).message
-                  : String(err)),
-              "error",
-              5000
-            );
-          }
+        try {
+          const auth: Auth = (this.plugin as any)._buildAuth();
+          const localPreset =
+            typeof (this.plugin as any).getPresetData === "function"
+              ? (this.plugin as any).getPresetData(name)
+              : null;
+          const preset = await this._loadPresetWithLocalPriority(
+            name,
+            auth,
+            localPreset
+          );
+          await this.loadIntoEditor(preset);
+        } catch (err) {
+          this.setStatus(
+            "加载预设失败: " +
+              (err && (err as any).message
+                ? (err as any).message
+                : String(err)),
+            "error",
+            5000
+          );
         }
       });
     }
@@ -333,7 +342,9 @@ export default class PresetPanelView extends ItemView {
         if (this.rulesContainer) this.rulesContainer.innerHTML = "";
         if (this.nameInput) this.nameInput.value = "";
         if (this.descInput) this.descInput.value = "";
-        await this.refreshPresets();
+        if (this.placeholderAllowlistInput)
+          this.placeholderAllowlistInput.value = "";
+        await this.syncPresets();
         if (this.presetSelect) {
           this.presetSelect.value = "";
         }
@@ -399,6 +410,19 @@ export default class PresetPanelView extends ItemView {
       this.editingElements.delete(this.descInput);
     });
 
+    this.placeholderAllowlistInput.addEventListener("input", () => {
+      if (!this.currentPreset) return;
+      this.currentPreset.placeholderAllowlist = this._parsePlaceholderAllowlist(
+        this.placeholderAllowlistInput.value
+      );
+    });
+    this.placeholderAllowlistInput.addEventListener("focus", () => {
+      this.editingElements.add(this.placeholderAllowlistInput);
+    });
+    this.placeholderAllowlistInput.addEventListener("blur", () => {
+      this.editingElements.delete(this.placeholderAllowlistInput);
+    });
+
     // 添加 focusout 监听器，在输入控件失焦时触发防抖的自动保存
     this.rightContainer.addEventListener("focusout", (event: FocusEvent) => {
       // 检查失焦的元素是否是输入控件
@@ -420,7 +444,7 @@ export default class PresetPanelView extends ItemView {
       }
     });
 
-    await this.refreshPresets();
+    await this.syncPresets();
   } // end onOpen
 
   onClose() {
@@ -442,12 +466,27 @@ export default class PresetPanelView extends ItemView {
     } catch (e) {}
   }
 
-  async refreshPresets(forceLoadCurrent?: boolean) {
+  async syncPresets(forceLoadCurrent?: boolean) {
     const baseUrl = this.plugin.settings.baseUrl || "";
     if (!baseUrl) {
       this.setStatus("请在设置页配置 baseUrl", "error", 5000);
       return;
     }
+
+    if (forceLoadCurrent) {
+      try {
+        this.syncEditorValues();
+      } catch (e) {}
+      if (this._hasUnsavedLocalChanges()) {
+        this.setStatus(
+          "存在未保存的本地修改，请先保存后再同步",
+          "warning",
+          5000
+        );
+        return;
+      }
+    }
+
     this.setLoading(true);
 
     const prefix = String(baseUrl || "") + "::";
@@ -554,6 +593,7 @@ export default class PresetPanelView extends ItemView {
             const draftPreset: any = {
               name: missingName,
               description: "",
+              placeholderAllowlist: [],
               rules,
             };
             const presetToSave = await this._buildPresetForSave(draftPreset);
@@ -647,7 +687,7 @@ export default class PresetPanelView extends ItemView {
         this.presetSelect.value = "";
       }
 
-      // If this refresh was triggered by user (forceLoadCurrent=true) and there's a selected value,
+      // If this sync was triggered by user (forceLoadCurrent=true) and there's a selected value,
       // attempt to load it into the editor only when it's safe (no local unsaved changes).
       const force = !!forceLoadCurrent;
       if (force) {
@@ -656,55 +696,28 @@ export default class PresetPanelView extends ItemView {
         ).trim();
         if (selectedName) {
           try {
-            const noLocalChanges =
-              this.currentPreset == null ||
-              JSON.stringify(
-                this._normalizePresetForCompare(this.currentPreset)
-              ) ===
-                JSON.stringify(
-                  this._normalizePresetForCompare(this.lastSavedPreset)
-                );
-            if (noLocalChanges) {
-              // Load from presetStore first, then fall back to server.
-              const cached =
-                typeof (this.plugin as any).getPresetData === "function"
-                  ? (this.plugin as any).getPresetData(selectedName)
-                  : null;
-              if (cached) {
-                await this.loadIntoEditor(cached);
-              } else {
-                try {
-                  const preset = await getPreset(
-                    this.plugin.settings.baseUrl,
-                    selectedName,
-                    auth
-                  );
-                  await this.loadIntoEditor(preset);
-                } catch (err) {
-                  throw err;
-                }
-              }
-            } else {
-              // Do not overwrite local unsaved changes; inform via status (no Notice)
-              const diffs = this._diffPresetContents(
-                this.currentPreset,
-                this.lastSavedPreset
+            const noLocalChanges = !this._hasUnsavedLocalChanges();
+            if (!noLocalChanges) {
+              this.setStatus(
+                "存在未保存的本地修改，请先保存后再同步",
+                "warning",
+                5000
               );
-              const ruleIds = diffs
-                .map((d) => {
-                  const match = d.match(/:([^:]+)$/);
-                  return match ? match[1] : null;
-                })
-                .filter((id) => id !== null);
-
-              const uniqueRuleIds = Array.from(new Set(ruleIds));
-              const ruleMsg =
-                uniqueRuleIds.length > 0
-                  ? `规则未保存: ${uniqueRuleIds.join(", ")}`
-                  : "存在未保存的本地更改";
-
-              this.setStatus(`${ruleMsg}，刷新未加载预设`, "warning");
+              return;
             }
+            const localPreset =
+              this.currentPreset &&
+              String(this.currentPreset.name || "") === selectedName
+                ? this.currentPreset
+                : typeof (this.plugin as any).getPresetData === "function"
+                ? (this.plugin as any).getPresetData(selectedName)
+                : null;
+            const preset = await this._loadPresetWithLocalPriority(
+              selectedName,
+              auth,
+              localPreset
+            );
+            await this.loadIntoEditor(preset);
           } catch (err) {
             console.error(err);
             this.setStatus(
@@ -719,9 +732,9 @@ export default class PresetPanelView extends ItemView {
         }
       }
     } catch (err) {
-      console.error("refreshPresets error", err);
+      console.error("sync presets error", err);
       this.setStatus(
-        "刷新预设失败: " +
+        "同步预设失败: " +
           (err && (err as any).message ? (err as any).message : String(err)),
         "error",
         5000
@@ -734,7 +747,7 @@ export default class PresetPanelView extends ItemView {
   setLoading(flag: boolean) {
     this.loading = flag;
     if (this.refreshBtn) {
-      this.refreshBtn.textContent = flag ? "刷新中…" : "刷新";
+      this.refreshBtn.textContent = flag ? "同步中…" : "同步";
       if (flag) this.refreshBtn.setAttribute("disabled", "true");
       else this.refreshBtn.removeAttribute("disabled");
     }
@@ -750,6 +763,12 @@ export default class PresetPanelView extends ItemView {
         ok: false,
         message: "预设名称只能包含英文字母、数字、下划线和连字符",
       };
+    if (
+      preset.placeholderAllowlist !== undefined &&
+      !Array.isArray(preset.placeholderAllowlist)
+    ) {
+      return { ok: false, message: "placeholderAllowlist 必须是数组" };
+    }
     if (!Array.isArray(preset.rules)) return { ok: true };
     for (let i = 0; i < preset.rules.length; i++) {
       const r = preset.rules[i];
@@ -783,7 +802,98 @@ export default class PresetPanelView extends ItemView {
 
   // deep clone
   deepClone(v: any) {
+    if (v === undefined || v === null) return v;
     return JSON.parse(JSON.stringify(v));
+  }
+
+  private _isBlankPresetField(value: any): boolean {
+    if (value === null || value === undefined) return true;
+    if (typeof value === "string") return value.trim() === "";
+    if (Array.isArray(value)) return value.length === 0;
+    if (typeof value === "object") return Object.keys(value).length === 0;
+    return false;
+  }
+
+  /**
+   * Merge server data into the local preset without overwriting local values.
+   * Empty local fields are completed from the server; local arrays remain the
+   * source of truth, except that matching rules are merged field by field.
+   */
+  private _mergeServerIntoLocal(local: any, server: any, fieldName?: string): any {
+    if (this._isBlankPresetField(local)) return this.deepClone(server);
+    if (server === null || server === undefined) return this.deepClone(local);
+
+    if (Array.isArray(local)) {
+      if (!Array.isArray(server)) return this.deepClone(local);
+      if (local.length === 0) return this.deepClone(server);
+      if (fieldName !== "rules") return this.deepClone(local);
+
+      const serverById = new Map<string, any>();
+      server.forEach((rule: any) => {
+        const id = String(rule && rule.id ? rule.id : "");
+        if (id) serverById.set(id, rule);
+      });
+      return local.map((rule: any) => {
+        const id = String(rule && rule.id ? rule.id : "");
+        const serverRule = id ? serverById.get(id) : null;
+        return serverRule
+          ? this._mergeServerIntoLocal(rule, serverRule, "rule")
+          : this.deepClone(rule);
+      });
+    }
+
+    if (
+      typeof local === "object" &&
+      typeof server === "object" &&
+      !Array.isArray(server)
+    ) {
+      const merged = this.deepClone(local);
+      Object.keys(server).forEach((key) => {
+        const localValue = local[key];
+        const serverValue = server[key];
+        if (
+          !Object.prototype.hasOwnProperty.call(local, key) ||
+          this._isBlankPresetField(localValue)
+        ) {
+          merged[key] = this.deepClone(serverValue);
+        } else if (
+          localValue &&
+          serverValue &&
+          typeof localValue === "object" &&
+          typeof serverValue === "object"
+        ) {
+          merged[key] = this._mergeServerIntoLocal(
+            localValue,
+            serverValue,
+            key
+          );
+        }
+      });
+      return merged;
+    }
+
+    return this.deepClone(local);
+  }
+
+  private async _loadPresetWithLocalPriority(
+    name: string,
+    auth: Auth | null,
+    localPreset?: any
+  ): Promise<any> {
+    let serverPreset: any;
+    try {
+      serverPreset = await getPreset(
+        this.plugin.settings.baseUrl,
+        name,
+        auth || undefined
+      );
+    } catch (err) {
+      if (localPreset) return this.deepClone(localPreset);
+      throw err;
+    }
+
+    if (!localPreset) return serverPreset;
+    return this._mergeServerIntoLocal(localPreset, serverPreset, "preset");
   }
 
   async saveCurrentPreset(manual?: boolean): Promise<boolean> {
@@ -925,7 +1035,7 @@ export default class PresetPanelView extends ItemView {
         }
       }
 
-      await this.refreshPresets();
+      await this.syncPresets();
       if (this.presetSelect) {
         try {
           this.presetSelect.value = newName;
@@ -1865,6 +1975,11 @@ export default class PresetPanelView extends ItemView {
     try {
       this.currentPreset.description = String(this.descInput?.value || "");
     } catch (e) {}
+    try {
+      this.currentPreset.placeholderAllowlist = this._parsePlaceholderAllowlist(
+        this.placeholderAllowlistInput?.value || ""
+      );
+    } catch (e) {}
     this.currentPreset.rules = this.currentPreset.rules || [];
     if (!this.rulesContainer) return;
     const cards = Array.from(
@@ -2387,6 +2502,11 @@ export default class PresetPanelView extends ItemView {
     if (this.nameInput) this.nameInput.value = this.currentPreset.name || "";
     if (this.descInput)
       this.descInput.value = this.currentPreset.description || "";
+    if (this.placeholderAllowlistInput) {
+      this.placeholderAllowlistInput.value = this._formatPlaceholderAllowlist(
+        this.currentPreset.placeholderAllowlist
+      );
+    }
     this.renderRules();
     try {
       if (
@@ -2470,6 +2590,12 @@ export default class PresetPanelView extends ItemView {
         String((b && b.description) ?? "")
       )
         diffs.push("描述不同");
+      if (
+        JSON.stringify(this._normalizePlaceholderAllowlist(a?.placeholderAllowlist)) !==
+        JSON.stringify(this._normalizePlaceholderAllowlist(b?.placeholderAllowlist))
+      ) {
+        diffs.push("占位符白名单不同");
+      }
       return diffs;
     } catch (e) {
       return [];
@@ -2497,9 +2623,26 @@ export default class PresetPanelView extends ItemView {
     }
   }
 
+  private _hasUnsavedLocalChanges(): boolean {
+    if (!this.currentPreset || !this.lastSavedPreset) return false;
+    try {
+      return (
+        JSON.stringify(this._normalizePresetForCompare(this.currentPreset)) !==
+        JSON.stringify(this._normalizePresetForCompare(this.lastSavedPreset))
+      );
+    } catch (e) {
+      return false;
+    }
+  }
+
   private async _buildPresetForSave(preset: any): Promise<any> {
     const cloned = this.deepClone(preset);
-    if (!cloned || !Array.isArray(cloned.rules)) return cloned;
+    if (!cloned) return cloned;
+
+    cloned.placeholderAllowlist = this._normalizePlaceholderAllowlist(
+      cloned.placeholderAllowlist
+    );
+    if (!Array.isArray(cloned.rules)) return cloned;
 
     const sourcePath = (() => {
       try {
@@ -2574,5 +2717,31 @@ export default class PresetPanelView extends ItemView {
     }
     this._lastExpandFailures = failed;
     return cloned;
+  }
+
+  private _parsePlaceholderAllowlist(value: any): string[] {
+    return Array.from(
+      new Set(
+        String(value ?? "")
+          .split(/[\n,，]+/)
+          .map((item) => item.trim())
+          .filter(Boolean)
+      )
+    );
+  }
+
+  private _normalizePlaceholderAllowlist(value: any): string[] {
+    if (!Array.isArray(value)) return [];
+    return Array.from(
+      new Set(
+        value
+          .map((item) => String(item ?? "").trim())
+          .filter(Boolean)
+      )
+    );
+  }
+
+  private _formatPlaceholderAllowlist(value: any): string {
+    return this._normalizePlaceholderAllowlist(value).join(", ");
   }
 }

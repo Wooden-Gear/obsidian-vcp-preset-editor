@@ -1,10 +1,10 @@
-import { App, Plugin, WorkspaceLeaf, Modal, Notice } from "obsidian";
+import { App, Plugin, WorkspaceLeaf } from "obsidian";
 import {
   DEFAULT_SETTINGS,
   VCPTavernSettingTab,
   VCPTavernSettings,
 } from "./settings";
-import { savePreset, Auth } from "./api/vcptavern";
+import { Auth } from "./api/vcptavern";
 import PresetPanelView from "./views/PresetPanelView";
 
 const VIEW_TYPE = "vcptavern-preset-view";
@@ -29,116 +29,9 @@ export default class VCPTavernEditorPlugin extends Plugin {
 
     this.addCommand({
       id: "vcptavern:open-editor",
-      name: "vcptavern:open-editor",
+      name: "打开 VCPTavern 编辑器",
       callback: async () => {
         await this.openView();
-      },
-    });
-
-    this.addCommand({
-      id: "vcptavern:refresh-presets",
-      name: "vcptavern:refresh-presets",
-      callback: async () => {
-        const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
-        if (leaves.length === 0) {
-          await this.openView();
-        }
-        const viewLeaf = this.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
-        // @ts-ignore
-        const view = viewLeaf.view;
-        if (view && typeof view.refreshPresets === "function") {
-          view.refreshPresets();
-        } else {
-          new Notice("VCPTavern 编辑器未就绪");
-        }
-      },
-    });
-
-    this.addCommand({
-      id: "vcptavern:new-preset",
-      name: "vcptavern:new-preset",
-      callback: () => {
-        new PresetNameModal(this.app, async (name: string) => {
-          const auth = this._buildAuth();
-          try {
-            await savePreset(
-              this.settings.baseUrl,
-              name,
-              { name, description: "", rules: [] },
-              auth
-            );
-            // refresh view
-            const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
-            if (leaves.length > 0) {
-              // @ts-ignore
-              const view = leaves[0].view;
-              if (view && typeof view.setStatus === "function") {
-                view.setStatus(`预设 ${name} 已创建`, "success", 3000);
-              }
-              if (view && typeof view.refreshPresets === "function")
-                view.refreshPresets();
-            } else {
-              new Notice(`预设 ${name} 已创建`);
-            }
-          } catch (e) {
-            console.error(e);
-            const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
-            if (leaves.length > 0) {
-              // @ts-ignore
-              const view = leaves[0].view;
-              if (view && typeof view.setStatus === "function") {
-                view.setStatus("创建预设失败，请查看控制台", "error", 5000);
-              }
-            } else {
-              new Notice("创建预设失败，请查看控制台");
-            }
-          }
-        }).open();
-      },
-    });
-
-    this.addCommand({
-      id: "vcptavern:save-current-preset",
-      name: "vcptavern:save-current-preset",
-      callback: async () => {
-        const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
-        if (leaves.length === 0) {
-          new Notice("未打开 VCPTavern 编辑器");
-          return;
-        }
-        // @ts-ignore
-        const view = leaves[0].view;
-        if (view && typeof view.saveCurrentPreset === "function") {
-          try {
-            await view.saveCurrentPreset(true);
-          } catch (e) {
-            console.error(e);
-          }
-        } else {
-          new Notice("编辑器未就绪");
-        }
-      },
-    });
-
-    this.addCommand({
-      id: "vcptavern:toggle-autosave",
-      name: "vcptavern:toggle-autosave",
-      callback: async () => {
-        this.settings.autosaveOnChange = !this.settings.autosaveOnChange;
-        await this.saveSettings();
-        const msg = `编辑时自动保存已${
-          this.settings.autosaveOnChange ? "启用" : "禁用"
-        }`;
-        const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
-        if (leaves.length > 0) {
-          // @ts-ignore
-          const view = leaves[0].view;
-          if (view && typeof view.setStatus === "function") {
-            view.setStatus(msg, "info", 3000);
-          }
-        } else {
-          new Notice(msg);
-        }
       },
     });
 
@@ -545,72 +438,5 @@ export default class VCPTavernEditorPlugin extends Plugin {
         this._refChangedPaths.clear();
       }
     } catch (e) {}
-  }
-}
-
-class PresetNameModal extends Modal {
-  onSubmit: (name: string) => Promise<void> | void;
-  constructor(app: App, onSubmit: (name: string) => Promise<void> | void) {
-    super(app);
-    this.onSubmit = onSubmit;
-  }
-  onOpen() {
-    const { contentEl } = this;
-    contentEl.createEl("h3", { text: "新建预设" });
-    const input = contentEl.createEl("input");
-    input.type = "text";
-    input.placeholder = "预设名称（仅允许字母、数字、_ 和 -）";
-    input.style.width = "100%";
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        submit();
-      }
-    });
-    const submitBtn = contentEl.createEl("button", { text: "创建" });
-    submitBtn.addEventListener("click", submit);
-
-    const self = this;
-    async function submit() {
-      const name = input.value.trim();
-      const leaves = self.app.workspace.getLeavesOfType(VIEW_TYPE);
-      // @ts-ignore
-      const view = leaves.length > 0 ? leaves[0].view : null;
-
-      if (!name) {
-        if (view && typeof view.setStatus === "function") {
-          view.setStatus("名称不能为空", "error", 3000);
-        } else {
-          new Notice("名称不能为空");
-        }
-        return;
-      }
-      if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
-        if (view && typeof view.setStatus === "function") {
-          view.setStatus(
-            "名称只能包含英文字母、数字、下划线和连字符",
-            "error",
-            3000
-          );
-        } else {
-          new Notice("名称只能包含英文字母、数字、下划线和连字符");
-        }
-        return;
-      }
-      try {
-        await self.onSubmit(name);
-        self.close();
-      } catch (e) {
-        console.error(e);
-        if (view && typeof view.setStatus === "function") {
-          view.setStatus("创建预设时发生错误", "error", 5000);
-        } else {
-          new Notice("创建预设时发生错误");
-        }
-      }
-    }
-  }
-  onClose() {
-    this.contentEl.empty();
   }
 }

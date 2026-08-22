@@ -76,11 +76,7 @@ npm run build
 - Copy or link the plugin folder into your Obsidian vault at `.obsidian/plugins/vcp-preset-editor/`
 - Enable the plugin in Obsidian Community plugins
 - Open the command palette and use:
-  - `vcptavern:open-editor`
-  - `vcptavern:refresh-presets`
-  - `vcptavern:new-preset`
-  - `vcptavern:save-current-preset`
-  - `vcptavern:toggle-autosave`
+  - `vcptavern:open-editor`（命令显示名称为“打开 VCPTavern 编辑器”）
 - Configure the backend URL and credentials in the plugin settings page
 
 ## Development
@@ -112,7 +108,7 @@ npm run build
 
 ## Architecture
 
-The plugin uses a typical Obsidian plugin architecture with a single entrypoint class in `src/main.ts`. That class loads settings, registers the settings tab, registers a custom view, and exposes commands for opening the editor, refreshing presets, creating presets, saving, and toggling autosave.
+The plugin uses a typical Obsidian plugin architecture with a single entrypoint class in `src/main.ts`. That class loads settings, registers the settings tab, registers a custom view, and exposes commands for opening the editor, synchronizing presets, creating presets, saving, and toggling autosave.
 
 The editor view in `src/views/PresetPanelView.ts` owns most of the UI and workflow logic. It talks to the VCPTavern API helper layer, maintains a local editor model, synchronizes source text with rendered preview, validates presets before save, and manages autosave behavior. Each rule supports **content segments** — sub-blocks of injection content with individual enable/disable toggles, stored as `rule.contentSegments[]` with backward compatibility for legacy `contentRaw` string format. Supporting modules provide API access, wiki-link parsing/expansion, and textarea suggestions for Obsidian-style references.
 

@@ -870,8 +870,8 @@ class PresetPanelView extends obsidian.ItemView {
             topBar.removeAttribute("style");
         }
         catch (e) { }
-        // order: 刷新, 预设下拉, 新建, 删除, 保存, 自动保存
-        this.refreshBtn = topBar.createEl("button", { text: "刷新" });
+        // order: 同步, 预设下拉, 新建, 删除, 保存, 自动保存
+        this.refreshBtn = topBar.createEl("button", { text: "同步" });
         this.presetSelect = topBar.createEl("select");
         this.presetSelect.classList.add("preset-select");
         try {
@@ -910,7 +910,7 @@ class PresetPanelView extends obsidian.ItemView {
             cls: "editor",
             attr: { style: "flex:1;overflow:auto;" },
         }); // 移除 display:none
-        // name & desc (合并到一行，移除标签，使用 placeholder)
+        // name & description (合并到一行，移除标签，使用 placeholder)
         const nameDescRow = this.editorEl.createDiv({
             cls: "form-row name-desc-row",
         });
@@ -926,6 +926,15 @@ class PresetPanelView extends obsidian.ItemView {
         this.descInput.placeholder = "描述";
         this.descInput.classList.add("preset-description-input");
         this.descInput.style.flex = "1";
+        const placeholderAllowlistRow = this.editorEl.createDiv({
+            cls: "form-row placeholder-allowlist-row",
+        });
+        this.placeholderAllowlistInput = placeholderAllowlistRow.createEl("textarea");
+        this.placeholderAllowlistInput.rows = 1;
+        this.placeholderAllowlistInput.placeholder = "占位符白名单（逗号/换行分隔）";
+        this.placeholderAllowlistInput.classList.add("preset-placeholder-allowlist-input");
+        this.placeholderAllowlistInput.title =
+            "允许在预设伪系统消息中展开的占位符名称，多个值用逗号或换行分隔";
         this.addRuleBtn = nameDescRow.createEl("button", {
             cls: "add-rule-btn",
             text: "添加规则",
@@ -936,7 +945,7 @@ class PresetPanelView extends obsidian.ItemView {
         }
         catch (e) { }
         this.rulesContainer = this.editorEl.createDiv({ cls: "rules-container" });
-        this.refreshBtn.addEventListener("click", () => this.refreshPresets(true));
+        this.refreshBtn.addEventListener("click", () => this.syncPresets(true));
         this.newBtn.addEventListener("click", async () => {
             const modal = new NewPresetModal(this.app, async (name) => {
                 if (!name)
@@ -947,9 +956,9 @@ class PresetPanelView extends obsidian.ItemView {
                 }
                 try {
                     const auth = this.plugin._buildAuth();
-                    await savePreset(this.plugin.settings.baseUrl, name, { name, description: "", rules: [] }, auth);
+                    await savePreset(this.plugin.settings.baseUrl, name, { name, description: "", placeholderAllowlist: [], rules: [] }, auth);
                     this.setStatus(`预设 ${name} 已创建`, "success", 3000);
-                    await this.refreshPresets();
+                    await this.syncPresets();
                 }
                 catch (e) {
                     console.error(e);
@@ -989,26 +998,19 @@ class PresetPanelView extends obsidian.ItemView {
                     }
                     return;
                 }
-                // Load from presetStore first (contains all fields, including user edits),
-                // then fall back to server if not cached.
-                const cached = typeof this.plugin.getPresetData === "function"
-                    ? this.plugin.getPresetData(name)
-                    : null;
-                if (cached) {
-                    this.loadIntoEditor(cached);
+                try {
+                    const auth = this.plugin._buildAuth();
+                    const localPreset = typeof this.plugin.getPresetData === "function"
+                        ? this.plugin.getPresetData(name)
+                        : null;
+                    const preset = await this._loadPresetWithLocalPriority(name, auth, localPreset);
+                    await this.loadIntoEditor(preset);
                 }
-                else {
-                    try {
-                        const auth = this.plugin._buildAuth();
-                        const preset = await getPreset(this.plugin.settings.baseUrl, name, auth);
-                        this.loadIntoEditor(preset);
-                    }
-                    catch (err) {
-                        this.setStatus("加载预设失败: " +
-                            (err && err.message
-                                ? err.message
-                                : String(err)), "error", 5000);
-                    }
+                catch (err) {
+                    this.setStatus("加载预设失败: " +
+                        (err && err.message
+                            ? err.message
+                            : String(err)), "error", 5000);
                 }
             });
         }
@@ -1044,7 +1046,9 @@ class PresetPanelView extends obsidian.ItemView {
                     this.nameInput.value = "";
                 if (this.descInput)
                     this.descInput.value = "";
-                await this.refreshPresets();
+                if (this.placeholderAllowlistInput)
+                    this.placeholderAllowlistInput.value = "";
+                await this.syncPresets();
                 if (this.presetSelect) {
                     this.presetSelect.value = "";
                 }
@@ -1107,6 +1111,17 @@ class PresetPanelView extends obsidian.ItemView {
         this.descInput.addEventListener("blur", () => {
             this.editingElements.delete(this.descInput);
         });
+        this.placeholderAllowlistInput.addEventListener("input", () => {
+            if (!this.currentPreset)
+                return;
+            this.currentPreset.placeholderAllowlist = this._parsePlaceholderAllowlist(this.placeholderAllowlistInput.value);
+        });
+        this.placeholderAllowlistInput.addEventListener("focus", () => {
+            this.editingElements.add(this.placeholderAllowlistInput);
+        });
+        this.placeholderAllowlistInput.addEventListener("blur", () => {
+            this.editingElements.delete(this.placeholderAllowlistInput);
+        });
         // 添加 focusout 监听器，在输入控件失焦时触发防抖的自动保存
         this.rightContainer.addEventListener("focusout", (event) => {
             // 检查失焦的元素是否是输入控件
@@ -1125,7 +1140,7 @@ class PresetPanelView extends obsidian.ItemView {
                 }, 200);
             }
         });
-        await this.refreshPresets();
+        await this.syncPresets();
     } // end onOpen
     onClose() {
         try {
@@ -1148,11 +1163,21 @@ class PresetPanelView extends obsidian.ItemView {
         }
         catch (e) { }
     }
-    async refreshPresets(forceLoadCurrent) {
+    async syncPresets(forceLoadCurrent) {
         const baseUrl = this.plugin.settings.baseUrl || "";
         if (!baseUrl) {
             this.setStatus("请在设置页配置 baseUrl", "error", 5000);
             return;
+        }
+        if (forceLoadCurrent) {
+            try {
+                this.syncEditorValues();
+            }
+            catch (e) { }
+            if (this._hasUnsavedLocalChanges()) {
+                this.setStatus("存在未保存的本地修改，请先保存后再同步", "warning", 5000);
+                return;
+            }
         }
         this.setLoading(true);
         const prefix = String(baseUrl || "") + "::";
@@ -1243,6 +1268,7 @@ class PresetPanelView extends obsidian.ItemView {
                         const draftPreset = {
                             name: missingName,
                             description: "",
+                            placeholderAllowlist: [],
                             rules,
                         };
                         const presetToSave = await this._buildPresetForSave(draftPreset);
@@ -1323,49 +1349,26 @@ class PresetPanelView extends obsidian.ItemView {
             else {
                 this.presetSelect.value = "";
             }
-            // If this refresh was triggered by user (forceLoadCurrent=true) and there's a selected value,
+            // If this sync was triggered by user (forceLoadCurrent=true) and there's a selected value,
             // attempt to load it into the editor only when it's safe (no local unsaved changes).
             const force = !!forceLoadCurrent;
             if (force) {
                 const selectedName = String((this.presetSelect && this.presetSelect.value) || "").trim();
                 if (selectedName) {
                     try {
-                        const noLocalChanges = this.currentPreset == null ||
-                            JSON.stringify(this._normalizePresetForCompare(this.currentPreset)) ===
-                                JSON.stringify(this._normalizePresetForCompare(this.lastSavedPreset));
-                        if (noLocalChanges) {
-                            // Load from presetStore first, then fall back to server.
-                            const cached = typeof this.plugin.getPresetData === "function"
+                        const noLocalChanges = !this._hasUnsavedLocalChanges();
+                        if (!noLocalChanges) {
+                            this.setStatus("存在未保存的本地修改，请先保存后再同步", "warning", 5000);
+                            return;
+                        }
+                        const localPreset = this.currentPreset &&
+                            String(this.currentPreset.name || "") === selectedName
+                            ? this.currentPreset
+                            : typeof this.plugin.getPresetData === "function"
                                 ? this.plugin.getPresetData(selectedName)
                                 : null;
-                            if (cached) {
-                                await this.loadIntoEditor(cached);
-                            }
-                            else {
-                                try {
-                                    const preset = await getPreset(this.plugin.settings.baseUrl, selectedName, auth);
-                                    await this.loadIntoEditor(preset);
-                                }
-                                catch (err) {
-                                    throw err;
-                                }
-                            }
-                        }
-                        else {
-                            // Do not overwrite local unsaved changes; inform via status (no Notice)
-                            const diffs = this._diffPresetContents(this.currentPreset, this.lastSavedPreset);
-                            const ruleIds = diffs
-                                .map((d) => {
-                                const match = d.match(/:([^:]+)$/);
-                                return match ? match[1] : null;
-                            })
-                                .filter((id) => id !== null);
-                            const uniqueRuleIds = Array.from(new Set(ruleIds));
-                            const ruleMsg = uniqueRuleIds.length > 0
-                                ? `规则未保存: ${uniqueRuleIds.join(", ")}`
-                                : "存在未保存的本地更改";
-                            this.setStatus(`${ruleMsg}，刷新未加载预设`, "warning");
-                        }
+                        const preset = await this._loadPresetWithLocalPriority(selectedName, auth, localPreset);
+                        await this.loadIntoEditor(preset);
                     }
                     catch (err) {
                         console.error(err);
@@ -1378,8 +1381,8 @@ class PresetPanelView extends obsidian.ItemView {
             }
         }
         catch (err) {
-            console.error("refreshPresets error", err);
-            this.setStatus("刷新预设失败: " +
+            console.error("sync presets error", err);
+            this.setStatus("同步预设失败: " +
                 (err && err.message ? err.message : String(err)), "error", 5000);
         }
         finally {
@@ -1389,7 +1392,7 @@ class PresetPanelView extends obsidian.ItemView {
     setLoading(flag) {
         this.loading = flag;
         if (this.refreshBtn) {
-            this.refreshBtn.textContent = flag ? "刷新中…" : "刷新";
+            this.refreshBtn.textContent = flag ? "同步中…" : "同步";
             if (flag)
                 this.refreshBtn.setAttribute("disabled", "true");
             else
@@ -1408,6 +1411,10 @@ class PresetPanelView extends obsidian.ItemView {
                 ok: false,
                 message: "预设名称只能包含英文字母、数字、下划线和连字符",
             };
+        if (preset.placeholderAllowlist !== undefined &&
+            !Array.isArray(preset.placeholderAllowlist)) {
+            return { ok: false, message: "placeholderAllowlist 必须是数组" };
+        }
         if (!Array.isArray(preset.rules))
             return { ok: true };
         for (let i = 0; i < preset.rules.length; i++) {
@@ -1440,7 +1447,87 @@ class PresetPanelView extends obsidian.ItemView {
     }
     // deep clone
     deepClone(v) {
+        if (v === undefined || v === null)
+            return v;
         return JSON.parse(JSON.stringify(v));
+    }
+    _isBlankPresetField(value) {
+        if (value === null || value === undefined)
+            return true;
+        if (typeof value === "string")
+            return value.trim() === "";
+        if (Array.isArray(value))
+            return value.length === 0;
+        if (typeof value === "object")
+            return Object.keys(value).length === 0;
+        return false;
+    }
+    /**
+     * Merge server data into the local preset without overwriting local values.
+     * Empty local fields are completed from the server; local arrays remain the
+     * source of truth, except that matching rules are merged field by field.
+     */
+    _mergeServerIntoLocal(local, server, fieldName) {
+        if (this._isBlankPresetField(local))
+            return this.deepClone(server);
+        if (server === null || server === undefined)
+            return this.deepClone(local);
+        if (Array.isArray(local)) {
+            if (!Array.isArray(server))
+                return this.deepClone(local);
+            if (local.length === 0)
+                return this.deepClone(server);
+            if (fieldName !== "rules")
+                return this.deepClone(local);
+            const serverById = new Map();
+            server.forEach((rule) => {
+                const id = String(rule && rule.id ? rule.id : "");
+                if (id)
+                    serverById.set(id, rule);
+            });
+            return local.map((rule) => {
+                const id = String(rule && rule.id ? rule.id : "");
+                const serverRule = id ? serverById.get(id) : null;
+                return serverRule
+                    ? this._mergeServerIntoLocal(rule, serverRule, "rule")
+                    : this.deepClone(rule);
+            });
+        }
+        if (typeof local === "object" &&
+            typeof server === "object" &&
+            !Array.isArray(server)) {
+            const merged = this.deepClone(local);
+            Object.keys(server).forEach((key) => {
+                const localValue = local[key];
+                const serverValue = server[key];
+                if (!Object.prototype.hasOwnProperty.call(local, key) ||
+                    this._isBlankPresetField(localValue)) {
+                    merged[key] = this.deepClone(serverValue);
+                }
+                else if (localValue &&
+                    serverValue &&
+                    typeof localValue === "object" &&
+                    typeof serverValue === "object") {
+                    merged[key] = this._mergeServerIntoLocal(localValue, serverValue, key);
+                }
+            });
+            return merged;
+        }
+        return this.deepClone(local);
+    }
+    async _loadPresetWithLocalPriority(name, auth, localPreset) {
+        let serverPreset;
+        try {
+            serverPreset = await getPreset(this.plugin.settings.baseUrl, name, auth || undefined);
+        }
+        catch (err) {
+            if (localPreset)
+                return this.deepClone(localPreset);
+            throw err;
+        }
+        if (!localPreset)
+            return serverPreset;
+        return this._mergeServerIntoLocal(localPreset, serverPreset, "preset");
     }
     async saveCurrentPreset(manual) {
         if (this.saving)
@@ -1553,7 +1640,7 @@ class PresetPanelView extends obsidian.ItemView {
                     this.renderRules();
                 }
             }
-            await this.refreshPresets();
+            await this.syncPresets();
             if (this.presetSelect) {
                 try {
                     this.presetSelect.value = newName;
@@ -2405,7 +2492,7 @@ class PresetPanelView extends obsidian.ItemView {
     }
     // synchronize DOM inputs back to this.currentPreset before validation/saving
     syncEditorValues() {
-        var _a;
+        var _a, _b;
         if (!this.currentPreset)
             return;
         // try {
@@ -2413,6 +2500,10 @@ class PresetPanelView extends obsidian.ItemView {
         // } catch (e) {}
         try {
             this.currentPreset.description = String(((_a = this.descInput) === null || _a === void 0 ? void 0 : _a.value) || "");
+        }
+        catch (e) { }
+        try {
+            this.currentPreset.placeholderAllowlist = this._parsePlaceholderAllowlist(((_b = this.placeholderAllowlistInput) === null || _b === void 0 ? void 0 : _b.value) || "");
         }
         catch (e) { }
         this.currentPreset.rules = this.currentPreset.rules || [];
@@ -2865,6 +2956,9 @@ class PresetPanelView extends obsidian.ItemView {
             this.nameInput.value = this.currentPreset.name || "";
         if (this.descInput)
             this.descInput.value = this.currentPreset.description || "";
+        if (this.placeholderAllowlistInput) {
+            this.placeholderAllowlistInput.value = this._formatPlaceholderAllowlist(this.currentPreset.placeholderAllowlist);
+        }
         this.renderRules();
         try {
             if (typeof this.plugin.resetReferencedChangeState === "function") {
@@ -2952,6 +3046,10 @@ class PresetPanelView extends obsidian.ItemView {
             if (String((_a = (a && a.description)) !== null && _a !== void 0 ? _a : "") !==
                 String((_b = (b && b.description)) !== null && _b !== void 0 ? _b : ""))
                 diffs.push("描述不同");
+            if (JSON.stringify(this._normalizePlaceholderAllowlist(a === null || a === void 0 ? void 0 : a.placeholderAllowlist)) !==
+                JSON.stringify(this._normalizePlaceholderAllowlist(b === null || b === void 0 ? void 0 : b.placeholderAllowlist))) {
+                diffs.push("占位符白名单不同");
+            }
             return diffs;
         }
         catch (e) {
@@ -2981,10 +3079,24 @@ class PresetPanelView extends obsidian.ItemView {
             return preset;
         }
     }
+    _hasUnsavedLocalChanges() {
+        if (!this.currentPreset || !this.lastSavedPreset)
+            return false;
+        try {
+            return (JSON.stringify(this._normalizePresetForCompare(this.currentPreset)) !==
+                JSON.stringify(this._normalizePresetForCompare(this.lastSavedPreset)));
+        }
+        catch (e) {
+            return false;
+        }
+    }
     async _buildPresetForSave(preset) {
         var _a, _b;
         const cloned = this.deepClone(preset);
-        if (!cloned || !Array.isArray(cloned.rules))
+        if (!cloned)
+            return cloned;
+        cloned.placeholderAllowlist = this._normalizePlaceholderAllowlist(cloned.placeholderAllowlist);
+        if (!Array.isArray(cloned.rules))
             return cloned;
         const sourcePath = (() => {
             var _a, _b, _c;
@@ -3057,6 +3169,22 @@ class PresetPanelView extends obsidian.ItemView {
         this._lastExpandFailures = failed;
         return cloned;
     }
+    _parsePlaceholderAllowlist(value) {
+        return Array.from(new Set(String(value !== null && value !== void 0 ? value : "")
+            .split(/[\n,，]+/)
+            .map((item) => item.trim())
+            .filter(Boolean)));
+    }
+    _normalizePlaceholderAllowlist(value) {
+        if (!Array.isArray(value))
+            return [];
+        return Array.from(new Set(value
+            .map((item) => String(item !== null && item !== void 0 ? item : "").trim())
+            .filter(Boolean)));
+    }
+    _formatPlaceholderAllowlist(value) {
+        return this._normalizePlaceholderAllowlist(value).join(", ");
+    }
 }
 
 const VIEW_TYPE = "vcptavern-preset-view";
@@ -3075,112 +3203,9 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
         this.registerView(VIEW_TYPE, (leaf) => new PresetPanelView(this.app, leaf, this));
         this.addCommand({
             id: "vcptavern:open-editor",
-            name: "vcptavern:open-editor",
+            name: "打开 VCPTavern 编辑器",
             callback: async () => {
                 await this.openView();
-            },
-        });
-        this.addCommand({
-            id: "vcptavern:refresh-presets",
-            name: "vcptavern:refresh-presets",
-            callback: async () => {
-                const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
-                if (leaves.length === 0) {
-                    await this.openView();
-                }
-                const viewLeaf = this.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
-                // @ts-ignore
-                const view = viewLeaf.view;
-                if (view && typeof view.refreshPresets === "function") {
-                    view.refreshPresets();
-                }
-                else {
-                    new obsidian.Notice("VCPTavern 编辑器未就绪");
-                }
-            },
-        });
-        this.addCommand({
-            id: "vcptavern:new-preset",
-            name: "vcptavern:new-preset",
-            callback: () => {
-                new PresetNameModal(this.app, async (name) => {
-                    const auth = this._buildAuth();
-                    try {
-                        await savePreset(this.settings.baseUrl, name, { name, description: "", rules: [] }, auth);
-                        // refresh view
-                        const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
-                        if (leaves.length > 0) {
-                            // @ts-ignore
-                            const view = leaves[0].view;
-                            if (view && typeof view.setStatus === "function") {
-                                view.setStatus(`预设 ${name} 已创建`, "success", 3000);
-                            }
-                            if (view && typeof view.refreshPresets === "function")
-                                view.refreshPresets();
-                        }
-                        else {
-                            new obsidian.Notice(`预设 ${name} 已创建`);
-                        }
-                    }
-                    catch (e) {
-                        console.error(e);
-                        const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
-                        if (leaves.length > 0) {
-                            // @ts-ignore
-                            const view = leaves[0].view;
-                            if (view && typeof view.setStatus === "function") {
-                                view.setStatus("创建预设失败，请查看控制台", "error", 5000);
-                            }
-                        }
-                        else {
-                            new obsidian.Notice("创建预设失败，请查看控制台");
-                        }
-                    }
-                }).open();
-            },
-        });
-        this.addCommand({
-            id: "vcptavern:save-current-preset",
-            name: "vcptavern:save-current-preset",
-            callback: async () => {
-                const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
-                if (leaves.length === 0) {
-                    new obsidian.Notice("未打开 VCPTavern 编辑器");
-                    return;
-                }
-                // @ts-ignore
-                const view = leaves[0].view;
-                if (view && typeof view.saveCurrentPreset === "function") {
-                    try {
-                        await view.saveCurrentPreset(true);
-                    }
-                    catch (e) {
-                        console.error(e);
-                    }
-                }
-                else {
-                    new obsidian.Notice("编辑器未就绪");
-                }
-            },
-        });
-        this.addCommand({
-            id: "vcptavern:toggle-autosave",
-            name: "vcptavern:toggle-autosave",
-            callback: async () => {
-                this.settings.autosaveOnChange = !this.settings.autosaveOnChange;
-                await this.saveSettings();
-                const msg = `编辑时自动保存已${this.settings.autosaveOnChange ? "启用" : "禁用"}`;
-                const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
-                if (leaves.length > 0) {
-                    // @ts-ignore
-                    const view = leaves[0].view;
-                    if (view && typeof view.setStatus === "function") {
-                        view.setStatus(msg, "info", 3000);
-                    }
-                }
-                else {
-                    new obsidian.Notice(msg);
-                }
             },
         });
         const registerEvent = this.registerEvent
@@ -3578,69 +3603,6 @@ class VCPTavernEditorPlugin extends obsidian.Plugin {
             }
         }
         catch (e) { }
-    }
-}
-class PresetNameModal extends obsidian.Modal {
-    constructor(app, onSubmit) {
-        super(app);
-        this.onSubmit = onSubmit;
-    }
-    onOpen() {
-        const { contentEl } = this;
-        contentEl.createEl("h3", { text: "新建预设" });
-        const input = contentEl.createEl("input");
-        input.type = "text";
-        input.placeholder = "预设名称（仅允许字母、数字、_ 和 -）";
-        input.style.width = "100%";
-        input.addEventListener("keydown", (e) => {
-            if (e.key === "Enter") {
-                e.preventDefault();
-                submit();
-            }
-        });
-        const submitBtn = contentEl.createEl("button", { text: "创建" });
-        submitBtn.addEventListener("click", submit);
-        const self = this;
-        async function submit() {
-            const name = input.value.trim();
-            const leaves = self.app.workspace.getLeavesOfType(VIEW_TYPE);
-            // @ts-ignore
-            const view = leaves.length > 0 ? leaves[0].view : null;
-            if (!name) {
-                if (view && typeof view.setStatus === "function") {
-                    view.setStatus("名称不能为空", "error", 3000);
-                }
-                else {
-                    new obsidian.Notice("名称不能为空");
-                }
-                return;
-            }
-            if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
-                if (view && typeof view.setStatus === "function") {
-                    view.setStatus("名称只能包含英文字母、数字、下划线和连字符", "error", 3000);
-                }
-                else {
-                    new obsidian.Notice("名称只能包含英文字母、数字、下划线和连字符");
-                }
-                return;
-            }
-            try {
-                await self.onSubmit(name);
-                self.close();
-            }
-            catch (e) {
-                console.error(e);
-                if (view && typeof view.setStatus === "function") {
-                    view.setStatus("创建预设时发生错误", "error", 5000);
-                }
-                else {
-                    new obsidian.Notice("创建预设时发生错误");
-                }
-            }
-        }
-    }
-    onClose() {
-        this.contentEl.empty();
     }
 }
 

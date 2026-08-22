@@ -1046,6 +1046,36 @@
   width: auto;
 }
 
+.placeholder-allowlist-row {
+  align-items: stretch;
+  min-height: 30px;
+  margin-bottom: 4px;
+  padding: 3px 4px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-secondary);
+  box-sizing: border-box;
+}
+
+.placeholder-allowlist-row .preset-placeholder-allowlist-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 26px;
+  max-height: 72px;
+  padding: 4px 6px;
+  resize: vertical;
+  overflow-y: auto;
+  line-height: 1.2;
+  box-sizing: border-box;
+}
+
+.placeholder-allowlist-row .preset-placeholder-allowlist-input:hover,
+.placeholder-allowlist-row .preset-placeholder-allowlist-input:focus {
+  border-color: var(--background-modifier-border);
+  background: var(--background-primary);
+}
+
 .name-desc-row .add-rule-btn {
   flex: 0 0 auto;
   height: 26px;
