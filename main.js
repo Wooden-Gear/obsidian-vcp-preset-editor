@@ -169,7 +169,7 @@ async function deletePreset(baseUrl, name, auth) {
 }
 // End of file
 
-// Helpers for expanding Obsidian-style wiki refs ([[file]], [[file#heading]], [[file#^blockId]])
+// Helpers for expanding Obsidian-style wiki refs ([[file]], [[file#heading]], [[file#^blockId]], [[file#xml:tag]])
 // into plain text. This is used by the vcptavern preset editor to keep server-side
 // presets in sync with vault content, while keeping a human-friendly raw form.
 function parseWikiRefInner(inner) {
@@ -180,17 +180,23 @@ function parseWikiRefInner(inner) {
     let filePart = target;
     let heading = null;
     let blockId = null;
+    let xmlTag = null;
     const hash = target.indexOf('#');
     if (hash >= 0) {
         filePart = target.slice(0, hash);
         const sub = target.slice(hash + 1); // heading, ^block, or heading^block
-        const caret = sub.indexOf('^');
-        if (caret >= 0) {
-            heading = sub.slice(0, caret) || null;
-            blockId = sub.slice(caret + 1) || null;
+        if (sub.toLowerCase().startsWith('xml:')) {
+            xmlTag = sub.slice(4).trim() || null;
         }
         else {
-            heading = sub || null;
+            const caret = sub.indexOf('^');
+            if (caret >= 0) {
+                heading = sub.slice(0, caret) || null;
+                blockId = sub.slice(caret + 1) || null;
+            }
+            else {
+                heading = sub || null;
+            }
         }
     }
     else {
@@ -205,6 +211,7 @@ function parseWikiRefInner(inner) {
         filePart: filePart.trim(),
         heading: heading ? heading.trim() : null,
         blockId: blockId ? blockId.trim() : null,
+        xmlTag,
         alias,
     };
 }
@@ -242,6 +249,95 @@ function normalizeHeading(s) {
         .trim()
         .replace(/\s+/g, ' ')
         .toLowerCase();
+}
+function findTagEnd(text, start) {
+    let quote = '';
+    for (let i = start + 1; i < text.length; i++) {
+        const ch = text[i];
+        if (quote) {
+            if (ch === quote)
+                quote = '';
+        }
+        else if (ch === '"' || ch === "'") {
+            quote = ch;
+        }
+        else if (ch === '>') {
+            return i;
+        }
+    }
+    return -1;
+}
+function parseXmlTagToken(token) {
+    if (!token.startsWith('<') || token.startsWith('<!--') || token.startsWith('<![CDATA[') || token.startsWith('<?') || token.startsWith('<!')) {
+        return null;
+    }
+    const closing = /^<\s*\//.test(token);
+    const match = token.match(/^<\s*\/?\s*([A-Za-z_][A-Za-z0-9_.:-]*)/);
+    if (!match)
+        return null;
+    return {
+        name: match[1],
+        closing,
+        selfClosing: !closing && /\/\s*>$/.test(token),
+    };
+}
+function extractXmlTagNames(text) {
+    const names = new Set();
+    const s = String(text || '');
+    for (let i = 0; i < s.length; i++) {
+        if (s[i] !== '<')
+            continue;
+        const end = findTagEnd(s, i);
+        if (end < 0)
+            break;
+        const token = parseXmlTagToken(s.slice(i, end + 1));
+        if (token && !token.closing)
+            names.add(token.name);
+        i = end;
+    }
+    return Array.from(names);
+}
+function readXmlTagContent(text, tagName) {
+    const s = String(text || '');
+    const target = String(tagName || '').trim();
+    if (!target)
+        return null;
+    for (let i = 0; i < s.length; i++) {
+        if (s[i] !== '<')
+            continue;
+        const startEnd = findTagEnd(s, i);
+        if (startEnd < 0)
+            break;
+        const opening = parseXmlTagToken(s.slice(i, startEnd + 1));
+        if (!opening || opening.closing || opening.name !== target) {
+            i = startEnd;
+            continue;
+        }
+        if (opening.selfClosing)
+            return s.slice(i, startEnd + 1);
+        let depth = 1;
+        for (let j = startEnd + 1; j < s.length; j++) {
+            if (s[j] !== '<')
+                continue;
+            const end = findTagEnd(s, j);
+            if (end < 0)
+                break;
+            const token = parseXmlTagToken(s.slice(j, end + 1));
+            if (token && token.name === target) {
+                if (token.closing) {
+                    depth--;
+                    if (depth === 0)
+                        return s.slice(i, end + 1);
+                }
+                else if (!token.selfClosing) {
+                    depth++;
+                }
+            }
+            j = end;
+        }
+        return null;
+    }
+    return null;
 }
 function buildLineStarts(text) {
     const starts = [0];
@@ -349,8 +445,11 @@ async function readWikiRefContent(app, inner, sourcePath, memo, opts = {}) {
     const cacheMemo = memo || new Map();
     const data = await getFileData(app, file, cacheMemo);
     // whole file
-    if (!parsed.heading && !parsed.blockId)
+    if (!parsed.heading && !parsed.blockId && !parsed.xmlTag)
         return data.text;
+    // XML element, preserving its original attributes and boundary tags.
+    if (parsed.xmlTag)
+        return readXmlTagContent(data.text, parsed.xmlTag);
     // block reference
     if (parsed.blockId) {
         // We ignore data.cache.blocks because we want to enforce our "paragraph-based" rule:
@@ -406,6 +505,8 @@ function norm(s) {
 }
 const blockCandidatesCache = new Map();
 const blockCandidatesInflight = new Map();
+const xmlTagCandidatesCache = new Map();
+const xmlTagCandidatesInflight = new Map();
 function withSupportedExt(path) {
     const p = String(path || '');
     const lower = p.toLowerCase();
@@ -480,6 +581,31 @@ function warmBlockCandidates(app, file, inputEl) {
         }
     })();
     blockCandidatesInflight.set(path, p);
+}
+function warmXmlTagCandidates(app, file, inputEl) {
+    const path = String((file === null || file === void 0 ? void 0 : file.path) || '');
+    if (!path)
+        return;
+    if (xmlTagCandidatesCache.has(path) || xmlTagCandidatesInflight.has(path))
+        return;
+    const p = (async () => {
+        var _a, _b;
+        try {
+            const text = await ((_b = (_a = app === null || app === void 0 ? void 0 : app.vault) === null || _a === void 0 ? void 0 : _a.cachedRead) === null || _b === void 0 ? void 0 : _b.call(_a, file));
+            xmlTagCandidatesCache.set(path, extractXmlTagNames(text));
+            try {
+                inputEl.dispatchEvent(new Event('input'));
+            }
+            catch (e) { }
+        }
+        catch (e) {
+            xmlTagCandidatesCache.set(path, []);
+        }
+        finally {
+            xmlTagCandidatesInflight.delete(path);
+        }
+    })();
+    xmlTagCandidatesInflight.set(path, p);
 }
 function makeId(existing) {
     for (let tries = 0; tries < 20; tries++) {
@@ -687,6 +813,22 @@ class WikiLinkTextareaSuggest extends obsidian.AbstractInputSuggest {
             return [];
         const fileLink = withSupportedExt(String(file.path || file.name || filePart || ''));
         const cache = (_f = (_e = (_d = this.app) === null || _d === void 0 ? void 0 : _d.metadataCache) === null || _e === void 0 ? void 0 : _e.getFileCache) === null || _f === void 0 ? void 0 : _f.call(_e, file);
+        // [[file#xml:tag]]
+        if (sub.toLowerCase().startsWith('xml:')) {
+            const q = sub.slice(4);
+            const path = String((file === null || file === void 0 ? void 0 : file.path) || '');
+            const cached = path ? xmlTagCandidatesCache.get(path) : undefined;
+            if (!cached)
+                warmXmlTagCandidates(this.app, file, this.inputEl);
+            if (!cached && path && xmlTagCandidatesInflight.has(path)) {
+                return [{ display: '(Loading XML tags...)' }];
+            }
+            const items = (cached || []).map((tag) => ({
+                display: tag,
+                insert: `${fileLink}#xml:${tag}`,
+            }));
+            return bestMatches(items, q);
+        }
         // [[file#^block]]
         if (sub.startsWith('^') || caret === 0) {
             const q = sub.slice(1);

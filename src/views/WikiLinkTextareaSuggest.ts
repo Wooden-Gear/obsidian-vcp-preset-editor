@@ -1,5 +1,5 @@
 import { App, AbstractInputSuggest } from 'obsidian';
-import { resolveFile, extractWikiRefs } from '../core/wikiRef';
+import { resolveFile, extractWikiRefs, extractXmlTagNames } from '../core/wikiRef';
 
 type BlockCandidate = {
   startLine: number;
@@ -31,6 +31,8 @@ function norm(s: string) {
 
 const blockCandidatesCache: Map<string, BlockCandidate[]> = new Map();
 const blockCandidatesInflight: Map<string, Promise<void>> = new Map();
+const xmlTagCandidatesCache: Map<string, string[]> = new Map();
+const xmlTagCandidatesInflight: Map<string, Promise<void>> = new Map();
 
 function withSupportedExt(path: string) {
   const p = String(path || '');
@@ -105,6 +107,27 @@ function warmBlockCandidates(app: App, file: any, inputEl: HTMLTextAreaElement) 
     }
   })();
   blockCandidatesInflight.set(path, p);
+}
+
+function warmXmlTagCandidates(app: App, file: any, inputEl: HTMLTextAreaElement) {
+  const path = String(file?.path || '');
+  if (!path) return;
+  if (xmlTagCandidatesCache.has(path) || xmlTagCandidatesInflight.has(path)) return;
+
+  const p = (async () => {
+    try {
+      const text = await (app as any)?.vault?.cachedRead?.(file);
+      xmlTagCandidatesCache.set(path, extractXmlTagNames(text));
+      try {
+        inputEl.dispatchEvent(new Event('input'));
+      } catch (e) {}
+    } catch (e) {
+      xmlTagCandidatesCache.set(path, []);
+    } finally {
+      xmlTagCandidatesInflight.delete(path);
+    }
+  })();
+  xmlTagCandidatesInflight.set(path, p);
 }
 
 function makeId(existing: Set<string>): string {
@@ -330,6 +353,22 @@ export default class WikiLinkTextareaSuggest extends AbstractInputSuggest<Sugges
     if (!file) return [];
     const fileLink = withSupportedExt(String(file.path || file.name || filePart || ''));
     const cache = (this.app as any)?.metadataCache?.getFileCache?.(file);
+
+    // [[file#xml:tag]]
+    if (sub.toLowerCase().startsWith('xml:')) {
+      const q = sub.slice(4);
+      const path = String(file?.path || '');
+      const cached = path ? xmlTagCandidatesCache.get(path) : undefined;
+      if (!cached) warmXmlTagCandidates(this.app, file, this.inputEl);
+      if (!cached && path && xmlTagCandidatesInflight.has(path)) {
+        return [{ display: '(Loading XML tags...)' }];
+      }
+      const items = (cached || []).map((tag) => ({
+        display: tag,
+        insert: `${fileLink}#xml:${tag}`,
+      }));
+      return bestMatches(items, q);
+    }
 
     // [[file#^block]]
     if (sub.startsWith('^') || caret === 0) {

@@ -1,4 +1,4 @@
-// Helpers for expanding Obsidian-style wiki refs ([[file]], [[file#heading]], [[file#^blockId]])
+// Helpers for expanding Obsidian-style wiki refs ([[file]], [[file#heading]], [[file#^blockId]], [[file#xml:tag]])
 // into plain text. This is used by the vcptavern preset editor to keep server-side
 // presets in sync with vault content, while keeping a human-friendly raw form.
 
@@ -10,6 +10,7 @@ export type ParsedWikiRef = {
   filePart: string; // may be '' meaning "current file"
   heading: string | null;
   blockId: string | null; // block id without '^'
+  xmlTag: string | null;
   alias: string | null;
 };
 
@@ -22,17 +23,22 @@ export function parseWikiRefInner(inner: string): Omit<ParsedWikiRef, 'full' | '
   let filePart = target;
   let heading: string | null = null;
   let blockId: string | null = null;
+  let xmlTag: string | null = null;
 
   const hash = target.indexOf('#');
   if (hash >= 0) {
     filePart = target.slice(0, hash);
     const sub = target.slice(hash + 1); // heading, ^block, or heading^block
-    const caret = sub.indexOf('^');
-    if (caret >= 0) {
-      heading = sub.slice(0, caret) || null;
-      blockId = sub.slice(caret + 1) || null;
+    if (sub.toLowerCase().startsWith('xml:')) {
+      xmlTag = sub.slice(4).trim() || null;
     } else {
-      heading = sub || null;
+      const caret = sub.indexOf('^');
+      if (caret >= 0) {
+        heading = sub.slice(0, caret) || null;
+        blockId = sub.slice(caret + 1) || null;
+      } else {
+        heading = sub || null;
+      }
     }
   } else {
     const caret = target.indexOf('^');
@@ -47,6 +53,7 @@ export function parseWikiRefInner(inner: string): Omit<ParsedWikiRef, 'full' | '
     filePart: filePart.trim(),
     heading: heading ? heading.trim() : null,
     blockId: blockId ? blockId.trim() : null,
+    xmlTag,
     alias,
   };
 }
@@ -82,6 +89,92 @@ function normalizeHeading(s: string) {
     .trim()
     .replace(/\s+/g, ' ')
     .toLowerCase();
+}
+
+function findTagEnd(text: string, start: number): number {
+  let quote = '';
+  for (let i = start + 1; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '>') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+type XmlTagToken = {
+  name: string;
+  closing: boolean;
+  selfClosing: boolean;
+};
+
+function parseXmlTagToken(token: string): XmlTagToken | null {
+  if (!token.startsWith('<') || token.startsWith('<!--') || token.startsWith('<![CDATA[') || token.startsWith('<?') || token.startsWith('<!')) {
+    return null;
+  }
+  const closing = /^<\s*\//.test(token);
+  const match = token.match(/^<\s*\/?\s*([A-Za-z_][A-Za-z0-9_.:-]*)/);
+  if (!match) return null;
+  return {
+    name: match[1],
+    closing,
+    selfClosing: !closing && /\/\s*>$/.test(token),
+  };
+}
+
+export function extractXmlTagNames(text: string): string[] {
+  const names = new Set<string>();
+  const s = String(text || '');
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] !== '<') continue;
+    const end = findTagEnd(s, i);
+    if (end < 0) break;
+    const token = parseXmlTagToken(s.slice(i, end + 1));
+    if (token && !token.closing) names.add(token.name);
+    i = end;
+  }
+  return Array.from(names);
+}
+
+function readXmlTagContent(text: string, tagName: string): string | null {
+  const s = String(text || '');
+  const target = String(tagName || '').trim();
+  if (!target) return null;
+
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] !== '<') continue;
+    const startEnd = findTagEnd(s, i);
+    if (startEnd < 0) break;
+    const opening = parseXmlTagToken(s.slice(i, startEnd + 1));
+    if (!opening || opening.closing || opening.name !== target) {
+      i = startEnd;
+      continue;
+    }
+    if (opening.selfClosing) return s.slice(i, startEnd + 1);
+
+    let depth = 1;
+    for (let j = startEnd + 1; j < s.length; j++) {
+      if (s[j] !== '<') continue;
+      const end = findTagEnd(s, j);
+      if (end < 0) break;
+      const token = parseXmlTagToken(s.slice(j, end + 1));
+      if (token && token.name === target) {
+        if (token.closing) {
+          depth--;
+          if (depth === 0) return s.slice(i, end + 1);
+        } else if (!token.selfClosing) {
+          depth++;
+        }
+      }
+      j = end;
+    }
+    return null;
+  }
+  return null;
 }
 
 function buildLineStarts(text: string): number[] {
@@ -206,7 +299,10 @@ export async function readWikiRefContent(
   const data = await getFileData(app, file, cacheMemo);
 
   // whole file
-  if (!parsed.heading && !parsed.blockId) return data.text;
+  if (!parsed.heading && !parsed.blockId && !parsed.xmlTag) return data.text;
+
+  // XML element, preserving its original attributes and boundary tags.
+  if (parsed.xmlTag) return readXmlTagContent(data.text, parsed.xmlTag);
 
   // block reference
   if (parsed.blockId) {
